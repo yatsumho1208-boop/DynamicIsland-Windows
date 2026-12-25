@@ -1,0 +1,8 @@
+bin/
+obj/
+publish/
+release/
+.vs/
+*.user
+*.suo
+*.log

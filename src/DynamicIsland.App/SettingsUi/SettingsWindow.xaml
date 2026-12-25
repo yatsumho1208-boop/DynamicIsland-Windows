@@ -1,0 +1,400 @@
+<Window x:Class="DynamicIsland.App.SettingsUi.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Dynamic Island — Settings"
+        Width="720"
+        Height="540"
+        MinWidth="640"
+        MinHeight="460"
+        WindowStartupLocation="CenterScreen"
+        Background="#0E1015"
+        Foreground="#F3F4F6">
+    <Window.Resources>
+        <Style x:Key="NavButton" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#9AA3B2"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="12,9"/>
+            <Setter Property="Margin" Value="0,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#14FFFFFF"/>
+                                <Setter Property="Foreground" Value="#ECEFF4"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2464B5F6"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SectionCard" TargetType="Border">
+            <Setter Property="Background" Value="#161920"/>
+            <Setter Property="BorderBrush" Value="#22FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="16,14"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+
+        <Style x:Key="SettingLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="#E5E9F0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <Style x:Key="SettingHint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="#8892A4"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,2,0,0"/>
+        </Style>
+
+        <Style x:Key="DarkCombo" TargetType="ComboBox">
+            <Setter Property="Background" Value="#20242E"/>
+            <Setter Property="Foreground" Value="#F3F4F6"/>
+            <Setter Property="BorderBrush" Value="#30FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="Foreground" Value="#ECEFF4"/>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="Padding" Value="10,7"/>
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ComboBoxItem">
+                                    <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Margin="4,1" Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="#2E64B5F6"/>
+                                            <Setter Property="Foreground" Value="#FFFFFF"/>
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="#24FFFFFF"/>
+                                            <Setter Property="Foreground" Value="#FFFFFF"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton Focusable="False"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bd"
+                                                Background="#20242E"
+                                                BorderBrush="#30FFFFFF"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="10,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ContentPresenter Grid.Column="0"
+                                                                  Content="{Binding SelectionBoxItem, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                                  VerticalAlignment="Center"
+                                                                  TextElement.Foreground="#F3F4F6"/>
+                                                <TextBlock Grid.Column="1" Text="▾" Foreground="#9AA3B2" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#292E3B"/>
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#48FFFFFF"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <Popup Name="Popup"
+                                   Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Border MinWidth="{TemplateBinding ActualWidth}"
+                                        Margin="0,4,0,0"
+                                        Background="#F4171A22"
+                                        BorderBrush="#32FFFFFF"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="0,4">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.55" Color="#000000"/>
+                                    </Border.Effect>
+                                    <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel IsItemsHost="True"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DarkTextBox" TargetType="TextBox">
+            <Setter Property="Background" Value="#222631"/>
+            <Setter Property="Foreground" Value="#F3F4F6"/>
+            <Setter Property="BorderBrush" Value="#32FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,5"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="CaretBrush" Value="#FFFFFF"/>
+        </Style>
+
+        <Style x:Key="DarkCheck" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#E5E9F0"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="185"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Sidebar -->
+        <Border Grid.Column="0" Background="#12141A" BorderBrush="#1FFFFFFF" BorderThickness="0,0,1,0" Padding="14,18">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Margin="6,0,0,18">
+                    <TextBlock Text="Dynamic Island" FontSize="16" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                    <TextBlock Text="for Windows 11" FontSize="11" Foreground="#7A8599" Margin="0,2,0,0"/>
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Bottom">
+                    <Button Content="Reset Defaults" Click="ResetDefaults_Click" Style="{StaticResource ChipButton}" Padding="10,7" Margin="0,0,0,6"/>
+                    <TextBlock x:Name="StatusText" Text="Changes apply live" FontSize="10.5" Foreground="#64B5F6" HorizontalAlignment="Center"/>
+                </StackPanel>
+
+                <StackPanel>
+                    <RadioButton x:Name="NavGeneral" Content="General" Style="{StaticResource NavButton}" IsChecked="True" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavAppearance" Content="Appearance" Style="{StaticResource NavButton}" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavBehavior" Content="Behavior" Style="{StaticResource NavButton}" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavApps" Content="Apps &amp; Sources" Style="{StaticResource NavButton}" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavModules" Content="Modules" Style="{StaticResource NavButton}" Checked="Nav_Checked"/>
+                    <RadioButton x:Name="NavAbout" Content="Compatibility" Style="{StaticResource NavButton}" Checked="Nav_Checked"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Content Area -->
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="24,20">
+            <StackPanel>
+
+                <!-- GENERAL -->
+                <StackPanel x:Name="PageGeneral" Visibility="Visible">
+                    <TextBlock Text="General &amp; Position" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Text="Display Monitor" Style="{StaticResource SettingLabel}" FontWeight="SemiBold"/>
+                            <TextBlock Text="Choose which monitor displays the floating pill." Style="{StaticResource SettingHint}" Margin="0,2,0,8"/>
+                            <ComboBox x:Name="MonitorCombo" Style="{StaticResource DarkCombo}" SelectionChanged="SettingControl_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <TextBlock Text="Horizontal Offset (px)" Style="{StaticResource SettingLabel}"/>
+                                <TextBlock x:Name="OffsetXValue" Text="0" HorizontalAlignment="Right" Foreground="#9AA3B2" FontSize="12"/>
+                            </Grid>
+                            <Slider x:Name="OffsetXSlider" Minimum="-400" Maximum="400" TickFrequency="10" Style="{StaticResource SleekSlider}" Foreground="#64B5F6" ValueChanged="SettingControl_Changed" Margin="0,0,0,14"/>
+
+                            <Grid Margin="0,0,0,10">
+                                <TextBlock Text="Top Offset (px)" Style="{StaticResource SettingLabel}"/>
+                                <TextBlock x:Name="OffsetYValue" Text="8" HorizontalAlignment="Right" Foreground="#9AA3B2" FontSize="12"/>
+                            </Grid>
+                            <Slider x:Name="OffsetYSlider" Minimum="0" Maximum="80" TickFrequency="2" Style="{StaticResource SleekSlider}" Foreground="#64B5F6" ValueChanged="SettingControl_Changed" Margin="0,0,0,14"/>
+
+                            <Grid Margin="0,0,0,10">
+                                <TextBlock Text="Pill Scale" Style="{StaticResource SettingLabel}"/>
+                                <TextBlock x:Name="ScaleValue" Text="100%" HorizontalAlignment="Right" Foreground="#9AA3B2" FontSize="12"/>
+                            </Grid>
+                            <Slider x:Name="ScaleSlider" Minimum="85" Maximum="135" TickFrequency="5" Style="{StaticResource SleekSlider}" Foreground="#64B5F6" ValueChanged="SettingControl_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <CheckBox x:Name="StartupCheck" Content="Launch Dynamic Island when Windows starts" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,12"/>
+                            <TextBlock Text="Global Show/Hide Hotkey" Style="{StaticResource SettingLabel}"/>
+                            <TextBlock Text="Example: Ctrl+Alt+I or Ctrl+Shift+D" Style="{StaticResource SettingHint}" Margin="0,2,0,6"/>
+                            <TextBox x:Name="HotkeyBox" Style="{StaticResource DarkTextBox}" Width="180" HorizontalAlignment="Left" LostFocus="SettingControl_LostFocus"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- APPEARANCE -->
+                <StackPanel x:Name="PageAppearance" Visibility="Collapsed">
+                    <TextBlock Text="Appearance" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <TextBlock Text="Background Opacity" Style="{StaticResource SettingLabel}"/>
+                                <TextBlock x:Name="OpacityValue" Text="94%" HorizontalAlignment="Right" Foreground="#9AA3B2" FontSize="12"/>
+                            </Grid>
+                            <Slider x:Name="OpacitySlider" Minimum="65" Maximum="100" Style="{StaticResource SleekSlider}" Foreground="#64B5F6" ValueChanged="SettingControl_Changed" Margin="0,0,0,14"/>
+
+                            <TextBlock Text="Surface Blending Style" Style="{StaticResource SettingLabel}" Margin="0,0,0,6"/>
+                            <ComboBox x:Name="SurfaceStyleCombo" Style="{StaticResource DarkCombo}" SelectionChanged="SettingControl_Changed" Margin="0,0,0,14"/>
+
+                            <TextBlock Text="Idle Appearance" Style="{StaticResource SettingLabel}" Margin="0,0,0,6"/>
+                            <ComboBox x:Name="IdleStyleCombo" Style="{StaticResource DarkCombo}" SelectionChanged="SettingControl_Changed" Margin="0,0,0,14"/>
+
+                            <TextBlock Text="Animation Speed" Style="{StaticResource SettingLabel}" Margin="0,0,0,6"/>
+                            <ComboBox x:Name="AnimSpeedCombo" Style="{StaticResource DarkCombo}" SelectionChanged="SettingControl_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Text="Accent Color Mode" Style="{StaticResource SettingLabel}" Margin="0,0,0,6"/>
+                            <ComboBox x:Name="AccentModeCombo" Style="{StaticResource DarkCombo}" SelectionChanged="SettingControl_Changed" Margin="0,0,0,12"/>
+
+                            <TextBlock Text="Custom Accent Hex" Style="{StaticResource SettingLabel}"/>
+                            <TextBlock Text="Used when mode is Custom or when artwork has no dominant color." Style="{StaticResource SettingHint}" Margin="0,2,0,6"/>
+                            <TextBox x:Name="AccentHexBox" Style="{StaticResource DarkTextBox}" Width="140" HorizontalAlignment="Left" LostFocus="SettingControl_LostFocus"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- BEHAVIOR -->
+                <StackPanel x:Name="PageBehavior" Visibility="Collapsed">
+                    <TextBlock Text="Behavior &amp; Auto-Expansion" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <CheckBox x:Name="ExpandHoverCheck" Content="Expand when hovering over the pill" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,10"/>
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="Hover Dwell Delay (ms)" Style="{StaticResource SettingLabel}"/>
+                                <TextBlock x:Name="DwellValue" Text="200 ms" HorizontalAlignment="Right" Foreground="#9AA3B2" FontSize="12"/>
+                            </Grid>
+                            <Slider x:Name="DwellSlider" Minimum="0" Maximum="800" Style="{StaticResource SleekSlider}" Foreground="#64B5F6" ValueChanged="SettingControl_Changed" Margin="0,0,0,12"/>
+                            <CheckBox x:Name="ExpandClickCheck" Content="Expand / collapse on click" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <CheckBox x:Name="AutoTrackCheck" Content="Briefly expand when track changes" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="AutoSessionCheck" Content="Briefly expand when active media app changes" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,8"/>
+                            <CheckBox x:Name="DndCheck" Content="Do Not Disturb (pause auto-expand banners)" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,12"/>
+
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="Auto-Expand Duration (sec)" Style="{StaticResource SettingLabel}"/>
+                                <TextBlock x:Name="AutoDurationValue" Text="3.2 s" HorizontalAlignment="Right" Foreground="#9AA3B2" FontSize="12"/>
+                            </Grid>
+                            <Slider x:Name="AutoDurationSlider" Minimum="10" Maximum="80" Style="{StaticResource SleekSlider}" Foreground="#64B5F6" ValueChanged="SettingControl_Changed" Margin="0,0,0,12"/>
+
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="Collapse Paused Pill After (sec)" Style="{StaticResource SettingLabel}"/>
+                                <TextBlock x:Name="PausedDelayValue" Text="15 s" HorizontalAlignment="Right" Foreground="#9AA3B2" FontSize="12"/>
+                            </Grid>
+                            <Slider x:Name="PausedDelaySlider" Minimum="3" Maximum="90" Style="{StaticResource SleekSlider}" Foreground="#64B5F6" ValueChanged="SettingControl_Changed" Margin="0,0,0,14"/>
+
+                            <TextBlock Text="Fullscreen Applications &amp; Games" Style="{StaticResource SettingLabel}" Margin="0,0,0,6"/>
+                            <ComboBox x:Name="FullscreenCombo" Style="{StaticResource DarkCombo}" SelectionChanged="SettingControl_Changed"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- APPS -->
+                <StackPanel x:Name="PageApps" Visibility="Collapsed">
+                    <TextBlock Text="Apps &amp; Media Sources" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Text="Ignored Apps" Style="{StaticResource SettingLabel}" FontWeight="SemiBold"/>
+                            <TextBlock Text="Comma-separated app names or IDs to hide from Dynamic Island (e.g., Discord, Teams)." Style="{StaticResource SettingHint}" Margin="0,2,0,8"/>
+                            <TextBox x:Name="IgnoredAppsBox" Style="{StaticResource DarkTextBox}" LostFocus="SettingControl_LostFocus"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Text="Currently Detected Apps" Style="{StaticResource SettingLabel}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <StackPanel x:Name="DetectedAppsList"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- MODULES -->
+                <StackPanel x:Name="PageModules" Visibility="Collapsed">
+                    <TextBlock Text="Modular Secondary Features" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <CheckBox x:Name="ModClockCheck" Content="Idle Clock in compact resting pill" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="ModBatteryCheck" Content="Battery indicator &amp; low-battery alerts (laptops)" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="ModVolumeHudCheck" Content="System volume HUD banner when volume changes" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="ModBrightnessCheck" Content="Display brightness control (WMI / DDC-CI where supported)" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="ModQuickActionsCheck" Content="Quick Actions row in Quick Panel" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- COMPATIBILITY / ABOUT -->
+                <StackPanel x:Name="PageAbout" Visibility="Collapsed">
+                    <TextBlock Text="Windows API Compatibility &amp; Status" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Text="Live Hardware Status" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="DiagBatteryText" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="DiagBrightnessText" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="DiagAudioText" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="DiagMediaText" FontSize="12" Foreground="#CBD5E1"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Text="Honest Platform Limitations" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="#AEB7C7" LineHeight="18">
+                                • Play/Pause, Next, Previous, and Seek rely on Windows GSMTC. Apps that do not implement SMTC (such as stock VLC 3.x without a plugin) appear honestly under "Audio Only" with working per-app volume and mute only.
+                                &#x0a;• Browsers (Chrome, Edge, Firefox) expose a single active GSMTC session per browser instance rather than separate controls for every background tab.
+                                &#x0a;• Timeline scrubbing is only shown when an app reports valid duration metadata and enables seeking.
+                                &#x0a;• Display brightness uses WMI (laptop panels) or DDC/CI (external monitors that support and enable it).
+                                &#x0a;• Windows system toast mirroring (UserNotificationListener) requires MSIX package identity and is not faked in unpackaged desktop mode.
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>
