@@ -1,6 +1,7 @@
 <Application x:Class="DynamicIsland.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:DynamicIsland.App.Controls"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
         <SolidColorBrush x:Key="IslandBgBrush" Color="#F00A0B0E"/>
@@ -131,44 +132,76 @@
             </Setter>
         </Style>
 
-        <!-- Sleek thin slider for scrubber, volume, and brightness -->
+        <!-- Sleek thin slider with buttery-smooth press-anywhere drag -->
         <Style x:Key="SleekSlider" TargetType="Slider">
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Height" Value="16"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="IsSnapToTickEnabled" Value="False"/>
+            <Setter Property="controls:SmoothSliderBehavior.EnableSmoothDrag" Value="True"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
-                        <Grid VerticalAlignment="Center" Background="Transparent">
-                            <Track x:Name="PART_Track">
+                        <Grid VerticalAlignment="Stretch" Background="Transparent">
+                            <Track x:Name="PART_Track" VerticalAlignment="Center">
                                 <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False">
+                                    <RepeatButton IsHitTestVisible="False" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="4" CornerRadius="2" Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}"/>
+                                                <Border x:Name="FillBar" Height="4" CornerRadius="2" Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}"/>
+                                                <ControlTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                                                        <Setter TargetName="FillBar" Property="Height" Value="6"/>
+                                                        <Setter TargetName="FillBar" Property="CornerRadius" Value="3"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding (controls:SmoothSliderBehavior.IsDragging), RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                                                        <Setter TargetName="FillBar" Property="Height" Value="6"/>
+                                                        <Setter TargetName="FillBar" Property="CornerRadius" Value="3"/>
+                                                    </DataTrigger>
+                                                </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
                                 </Track.DecreaseRepeatButton>
                                 <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False">
+                                    <RepeatButton IsHitTestVisible="False" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="4" CornerRadius="2" Background="#2BFFFFFF"/>
+                                                <Border x:Name="TrackBar" Height="4" CornerRadius="2" Background="#2EFFFFFF"/>
+                                                <ControlTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                                                        <Setter TargetName="TrackBar" Property="Height" Value="6"/>
+                                                        <Setter TargetName="TrackBar" Property="CornerRadius" Value="3"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding (controls:SmoothSliderBehavior.IsDragging), RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                                                        <Setter TargetName="TrackBar" Property="Height" Value="6"/>
+                                                        <Setter TargetName="TrackBar" Property="CornerRadius" Value="3"/>
+                                                    </DataTrigger>
+                                                </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
                                 </Track.IncreaseRepeatButton>
                                 <Track.Thumb>
-                                    <Thumb x:Name="Thumb" Width="10" Height="10" Focusable="False">
+                                    <Thumb x:Name="Thumb" Width="16" Height="16" Focusable="False" IsHitTestVisible="False">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Ellipse x:Name="Dot" Width="10" Height="10" Fill="#FFFFFF" Opacity="0.92"/>
+                                                <Grid Background="Transparent">
+                                                    <Ellipse x:Name="Halo" Width="16" Height="16" Fill="#FFFFFF" Opacity="0"/>
+                                                    <Ellipse x:Name="Dot" Width="11" Height="11" Fill="#FFFFFF" Opacity="0.94"/>
+                                                </Grid>
                                                 <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Dot" Property="Width" Value="12"/>
-                                                        <Setter TargetName="Dot" Property="Height" Value="12"/>
-                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                                                        <Setter TargetName="Dot" Property="Width" Value="13"/>
+                                                        <Setter TargetName="Dot" Property="Height" Value="13"/>
+                                                        <Setter TargetName="Halo" Property="Opacity" Value="0.16"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding (controls:SmoothSliderBehavior.IsDragging), RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
+                                                        <Setter TargetName="Dot" Property="Width" Value="14"/>
+                                                        <Setter TargetName="Dot" Property="Height" Value="14"/>
+                                                        <Setter TargetName="Halo" Property="Opacity" Value="0.28"/>
+                                                    </DataTrigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </Thumb.Template>

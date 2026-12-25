@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using DynamicIsland.App.Animation;
+using DynamicIsland.App.Controls;
 using DynamicIsland.App.Logging;
 using DynamicIsland.Core.Audio;
 using DynamicIsland.Core.Media;
@@ -57,6 +58,13 @@ public partial class IslandWindow : Window
     private DisplayMonitorInfo _currentMonitor = null!;
     private bool _preferAppVolume = true;
     private bool _isDraggingSeek;
+    private bool _isDraggingVolume;
+    private bool _isDraggingBrightness;
+    private double _pendingSeekFraction;
+    private DateTimeOffset _seekGraceUntilUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _volumeGraceUntilUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _brightnessGraceUntilUtc = DateTimeOffset.MinValue;
+    private long _lastVolumeWriteTick;
     private bool _suppressSliderEvents;
     private bool _suppressBrightnessEvents;
     private bool _initializedVolumeHud;
@@ -120,9 +128,11 @@ public partial class IslandWindow : Window
         _leaveCollapseTimer.Tick += (_, _) =>
         {
             _leaveCollapseTimer.Stop();
-            if (!PillBorder.IsMouseOver)
+            if (!SmoothSliderBehavior.IsAnyDragging && !PillBorder.IsMouseOver)
                 _stateMachine.OnHoverExited(_settings);
         };
+
+        SmoothSliderBehavior.DragStateChanged += OnAnySliderDragStateChanged;
 
         _transientTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(_settings.AutoExpandDurationMs) };
         _transientTimer.Tick += (_, _) =>
@@ -545,14 +555,22 @@ public partial class IslandWindow : Window
         }
 
         TimelineRow.Visibility = Visibility.Visible;
-        ElapsedTimeText.Text = TimelineInterpolator.FormatTime(interp.Elapsed);
         DurationTimeText.Text = TimelineInterpolator.FormatTime(interp.Duration);
+
+        var now = DateTimeOffset.UtcNow;
+        var inSeekGrace = _isDraggingSeek || now < _seekGraceUntilUtc;
+        var displayFraction = inSeekGrace ? _pendingSeekFraction : interp.Fraction;
+        var displayElapsed = inSeekGrace
+            ? TimeSpan.FromMilliseconds(interp.Duration.TotalMilliseconds * displayFraction)
+            : interp.Elapsed;
+
+        ElapsedTimeText.Text = TimelineInterpolator.FormatTime(displayElapsed);
 
         if (session.Capabilities.CanSeek)
         {
             SeekSlider.Visibility = Visibility.Visible;
             ReadOnlyProgressTrack.Visibility = Visibility.Collapsed;
-            if (!_isDraggingSeek)
+            if (!inSeekGrace)
             {
                 _suppressSliderEvents = true;
                 SeekSlider.Value = interp.Fraction * 1000.0;
@@ -585,9 +603,12 @@ public partial class IslandWindow : Window
         double vol = usingApp ? appAudio!.Volume : _audioService.MasterVolume.Level;
         bool muted = usingApp ? appAudio!.IsMuted : _audioService.MasterVolume.IsMuted;
 
-        _suppressSliderEvents = true;
-        VolumeSlider.Value = Math.Round(vol * 100.0);
-        _suppressSliderEvents = false;
+        if (!_isDraggingVolume && DateTimeOffset.UtcNow >= _volumeGraceUntilUtc)
+        {
+            _suppressSliderEvents = true;
+            VolumeSlider.Value = Math.Round(vol * 100.0);
+            _suppressSliderEvents = false;
+        }
 
         VolumeMuteGlyph.Text = muted || vol < 0.01 ? "🔇" : (vol < 0.45 ? "🔉" : "🔊");
     }
@@ -867,7 +888,21 @@ public partial class IslandWindow : Window
             Margin = new Thickness(4, 0, 0, 0)
         };
         muteBtn.Click += (_, _) => _audioService.SetAppMute(app.Key, !app.IsMuted);
-        slider.ValueChanged += (_, ev) => _audioService.SetAppVolume(app.Key, ev.NewValue / 100.0);
+        slider.ValueChanged += (_, ev) =>
+        {
+            _volumeGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(250);
+            var nowTick = Environment.TickCount64;
+            if (nowTick - _lastVolumeWriteTick >= 16)
+            {
+                _lastVolumeWriteTick = nowTick;
+                _audioService.SetAppVolume(app.Key, ev.NewValue / 100.0);
+            }
+        };
+        SmoothSliderBehavior.AddDragCompletedHandler(slider, (_, _) =>
+        {
+            _volumeGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(250);
+            _audioService.SetAppVolume(app.Key, slider.Value / 100.0);
+        });
         ctrlPanel.Children.Add(muteBtn);
         ctrlPanel.Children.Add(slider);
         Grid.SetColumn(ctrlPanel, 2);
@@ -898,9 +933,12 @@ public partial class IslandWindow : Window
         QuickBackButton.Visibility = _stateMachine.SelectedSession is not null ? Visibility.Visible : Visibility.Collapsed;
 
         var master = _audioService.MasterVolume;
-        _suppressSliderEvents = true;
-        QuickVolumeSlider.Value = Math.Round(master.Level * 100.0);
-        _suppressSliderEvents = false;
+        if (!_isDraggingVolume && DateTimeOffset.UtcNow >= _volumeGraceUntilUtc)
+        {
+            _suppressSliderEvents = true;
+            QuickVolumeSlider.Value = Math.Round(master.Level * 100.0);
+            _suppressSliderEvents = false;
+        }
         QuickVolPctText.Text = master.IsMuted ? "Muted" : $"{Math.Round(master.Level * 100)}%";
         QuickVolGlyph.Text = master.IsMuted || master.Level < 0.01 ? "🔇" : "🔊";
         QaMuteLabel.Text = master.IsMuted ? "Unmute" : "Mute";
@@ -910,9 +948,12 @@ public partial class IslandWindow : Window
         if (b.IsSupported)
         {
             QuickBrightnessSlider.IsEnabled = true;
-            _suppressBrightnessEvents = true;
-            QuickBrightnessSlider.Value = b.Level;
-            _suppressBrightnessEvents = false;
+            if (!_isDraggingBrightness && DateTimeOffset.UtcNow >= _brightnessGraceUntilUtc)
+            {
+                _suppressBrightnessEvents = true;
+                QuickBrightnessSlider.Value = b.Level;
+                _suppressBrightnessEvents = false;
+            }
             QuickBrightnessText.Text = $"{b.Level}%";
             QuickBrightnessRow.ToolTip = b.Details;
         }
@@ -1069,9 +1110,15 @@ public partial class IslandWindow : Window
             _lastKnownMasterMuted = vol.IsMuted;
 
             if (_stateMachine.State == IslandState.ExpandedMedia)
-                UpdateVolumeUi();
+            {
+                if (!_isDraggingVolume && DateTimeOffset.UtcNow >= _volumeGraceUntilUtc)
+                    UpdateVolumeUi();
+            }
             else if (_stateMachine.State == IslandState.QuickPanel)
-                RefreshQuickPanelUi();
+            {
+                if (!_isDraggingVolume && DateTimeOffset.UtcNow >= _volumeGraceUntilUtc)
+                    RefreshQuickPanelUi();
+            }
             else if (changed && _settings.ShowVolumeHud)
             {
                 _stateMachine.TriggerTransient(
@@ -1085,6 +1132,10 @@ public partial class IslandWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
+            // Never destroy/rebuild sliders while the user is actively dragging one!
+            if (SmoothSliderBehavior.IsAnyDragging)
+                return;
+
             if (_stateMachine.State == IslandState.ExpandedMedia)
                 UpdateVolumeUi();
             else if (_stateMachine.State == IslandState.AppSwitcher)
@@ -1157,9 +1208,28 @@ public partial class IslandWindow : Window
         }
     }
 
+    private void OnAnySliderDragStateChanged(bool anyDragging)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (anyDragging)
+            {
+                _leaveCollapseTimer.Stop();
+            }
+            else if (!PillBorder.IsMouseOver &&
+                     _stateMachine.State is IslandState.ExpandedMedia or IslandState.AppSwitcher or IslandState.QuickPanel)
+            {
+                _leaveCollapseTimer.Start();
+            }
+        });
+    }
+
     private void PillBorder_MouseLeave(object sender, MouseEventArgs e)
     {
         _hoverDwellTimer.Stop();
+        if (SmoothSliderBehavior.IsAnyDragging)
+            return;
+
         if (_stateMachine.State is IslandState.ExpandedMedia or IslandState.AppSwitcher or IslandState.QuickPanel)
             _leaveCollapseTimer.Start();
     }
@@ -1229,26 +1299,60 @@ public partial class IslandWindow : Window
         if (key is not null) await _mediaService.NextAsync(key);
     }
 
-    private void SeekSlider_DragStarted(object sender, MouseButtonEventArgs e) => _isDraggingSeek = true;
+    private void SeekSlider_DragStarted(object sender, RoutedEventArgs e)
+    {
+        _isDraggingSeek = true;
+        _pendingSeekFraction = Math.Clamp(SeekSlider.Value / 1000.0, 0.0, 1.0);
+    }
 
-    private async void SeekSlider_DragCompleted(object sender, MouseButtonEventArgs e)
+    private async void SeekSlider_DragCompleted(object sender, RoutedEventArgs e)
     {
         _isDraggingSeek = false;
         var session = _stateMachine.SelectedSession;
         if (session is null || !session.Capabilities.CanSeek || !session.Timeline.IsSupported)
             return;
 
-        var target = TimeSpan.FromMilliseconds(session.Timeline.Duration.TotalMilliseconds * (SeekSlider.Value / 1000.0));
+        _pendingSeekFraction = Math.Clamp(SeekSlider.Value / 1000.0, 0.0, 1.0);
+        // Hold UI at target position briefly while player commits seek (prevents snap-back).
+        _seekGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(650);
+        var target = TimeSpan.FromMilliseconds(session.Timeline.Duration.TotalMilliseconds * _pendingSeekFraction);
+        ElapsedTimeText.Text = TimelineInterpolator.FormatTime(target);
         await _mediaService.SeekAsync(session.SessionKey, target);
     }
 
     private void SeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_suppressSliderEvents || !_isDraggingSeek) return;
+        if (_suppressSliderEvents) return;
         var session = _stateMachine.SelectedSession;
         if (session is null || !session.Timeline.IsSupported) return;
-        var preview = TimeSpan.FromMilliseconds(session.Timeline.Duration.TotalMilliseconds * (e.NewValue / 1000.0));
+
+        var fraction = Math.Clamp(e.NewValue / 1000.0, 0.0, 1.0);
+        _pendingSeekFraction = fraction;
+        var preview = TimeSpan.FromMilliseconds(session.Timeline.Duration.TotalMilliseconds * fraction);
         ElapsedTimeText.Text = TimelineInterpolator.FormatTime(preview);
+    }
+
+    private void VolumeSlider_DragStarted(object sender, RoutedEventArgs e) => _isDraggingVolume = true;
+
+    private void VolumeSlider_DragCompleted(object sender, RoutedEventArgs e)
+    {
+        _isDraggingVolume = false;
+        _volumeGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(250);
+        ApplyVolumeFromSlider(VolumeSlider.Value);
+    }
+
+    private void ApplyVolumeFromSlider(double sliderValue)
+    {
+        var level = sliderValue / 100.0;
+        var session = _stateMachine.SelectedSession;
+        var appAudio = session is not null
+            ? _audioService.FindSessionForApp(session.SourceAppUserModelId, session.FriendlyAppName)
+            : null;
+
+        if (_preferAppVolume && appAudio is not null)
+            _audioService.SetAppVolume(appAudio.Key, level);
+        else
+            _audioService.SetMasterVolume(level);
     }
 
     private void VolumeScopeButton_Click(object sender, RoutedEventArgs e)
@@ -1275,16 +1379,12 @@ public partial class IslandWindow : Window
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressSliderEvents) return;
-        var level = e.NewValue / 100.0;
-        var session = _stateMachine.SelectedSession;
-        var appAudio = session is not null
-            ? _audioService.FindSessionForApp(session.SourceAppUserModelId, session.FriendlyAppName)
-            : null;
-
-        if (_preferAppVolume && appAudio is not null)
-            _audioService.SetAppVolume(appAudio.Key, level);
-        else
-            _audioService.SetMasterVolume(level);
+        _volumeGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(250);
+        var nowTick = Environment.TickCount64;
+        if (nowTick - _lastVolumeWriteTick < 16)
+            return;
+        _lastVolumeWriteTick = nowTick;
+        ApplyVolumeFromSlider(e.NewValue);
     }
 
     private void QuickMuteButton_Click(object sender, RoutedEventArgs e)
@@ -1293,16 +1393,46 @@ public partial class IslandWindow : Window
         RefreshQuickPanelUi();
     }
 
+    private void QuickVolumeSlider_DragStarted(object sender, RoutedEventArgs e) => _isDraggingVolume = true;
+
+    private void QuickVolumeSlider_DragCompleted(object sender, RoutedEventArgs e)
+    {
+        _isDraggingVolume = false;
+        _volumeGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(250);
+        _audioService.SetMasterVolume(QuickVolumeSlider.Value / 100.0);
+        QuickVolPctText.Text = $"{Math.Round(QuickVolumeSlider.Value)}%";
+    }
+
     private void QuickVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressSliderEvents) return;
-        _audioService.SetMasterVolume(e.NewValue / 100.0);
+        _volumeGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(250);
         QuickVolPctText.Text = $"{Math.Round(e.NewValue)}%";
+        var nowTick = Environment.TickCount64;
+        if (nowTick - _lastVolumeWriteTick < 16)
+            return;
+        _lastVolumeWriteTick = nowTick;
+        _audioService.SetMasterVolume(e.NewValue / 100.0);
+    }
+
+    private void QuickBrightnessSlider_DragStarted(object sender, RoutedEventArgs e) => _isDraggingBrightness = true;
+
+    private void QuickBrightnessSlider_DragCompleted(object sender, RoutedEventArgs e)
+    {
+        _isDraggingBrightness = false;
+        _brightnessGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(250);
+        if (_brightnessService.Current.IsSupported)
+        {
+            var pct = (int)Math.Round(QuickBrightnessSlider.Value);
+            QuickBrightnessText.Text = $"{pct}%";
+            _brightnessService.SetBrightness(pct);
+        }
     }
 
     private void QuickBrightnessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_suppressBrightnessEvents || !_brightnessService.Current.IsSupported) return;
+        _brightnessGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(250);
         var pct = (int)Math.Round(e.NewValue);
         QuickBrightnessText.Text = $"{pct}%";
         _brightnessService.SetBrightness(pct);
@@ -1397,6 +1527,7 @@ public partial class IslandWindow : Window
         _batteryService.BatteryChanged -= OnBatteryChanged;
         _brightnessService.BrightnessChanged -= OnBrightnessChanged;
         _fullscreenDetector.FullscreenChanged -= OnFullscreenChanged;
+        SmoothSliderBehavior.DragStateChanged -= OnAnySliderDragStateChanged;
         Close();
     }
 }
