@@ -32,6 +32,7 @@ public partial class App : Application
     private BatteryService _batteryService = null!;
     private BrightnessService _brightnessService = null!;
     private StartupService _startupService = null!;
+    private StartMenuShortcutService _startMenuService = null!;
     private TrayIconService _trayService = null!;
 
     private IslandWindow? _islandWindow;
@@ -70,6 +71,7 @@ public partial class App : Application
             _batteryService = new BatteryService();
             _brightnessService = new BrightnessService();
             _startupService = new StartupService();
+            _startMenuService = new StartMenuShortcutService();
             _trayService = new TrayIconService();
 
             // Sync startup toggle state with actual registry entry on boot
@@ -127,6 +129,20 @@ public partial class App : Application
                             ShutdownGracefully();
                         });
                     }
+                    else if (e.Args.Contains("--smoke-seek", StringComparer.OrdinalIgnoreCase))
+                    {
+                        await Task.Delay(600).ConfigureAwait(false);
+                        await Dispatcher.InvokeAsync(() =>
+                        {
+                            _islandWindow?.RunSeekSmokeTest();
+                        });
+                        await Task.Delay(1500).ConfigureAwait(false);
+                        await Dispatcher.InvokeAsync(() =>
+                        {
+                            AppLogger.Info("SMOKE_SEEK_DONE");
+                            ShutdownGracefully();
+                        });
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -180,6 +196,7 @@ public partial class App : Application
             _audioService,
             _brightnessService,
             _batteryService,
+            _startMenuService,
             ApplyAndSaveSettings);
 
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;

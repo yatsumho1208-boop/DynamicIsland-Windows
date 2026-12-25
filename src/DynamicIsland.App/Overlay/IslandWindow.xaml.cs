@@ -54,6 +54,7 @@ public partial class IslandWindow : Window
     private readonly DispatcherTimer _pausedTimeoutTimer;
     private readonly DispatcherTimer _timelineTimer;
     private readonly DispatcherTimer _clockTimer;
+    private readonly DispatcherTimer _seekCommitTimer;
 
     private DisplayMonitorInfo _currentMonitor = null!;
     private bool _preferAppVolume = true;
@@ -61,6 +62,8 @@ public partial class IslandWindow : Window
     private bool _isDraggingVolume;
     private bool _isDraggingBrightness;
     private double _pendingSeekFraction;
+    private long _lastSeekCommitTick;
+    private double _lastSeekCommitFraction = -1;
     private DateTimeOffset _seekGraceUntilUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _volumeGraceUntilUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _brightnessGraceUntilUtc = DateTimeOffset.MinValue;
@@ -95,6 +98,17 @@ public partial class IslandWindow : Window
         Action exitAction)
     {
         InitializeComponent();
+
+        // Wire SmoothSliderBehavior attached routed events directly in code-behind
+        // (WPF XAML compiler can drop same-assembly attached routed event handlers in .g.cs).
+        SmoothSliderBehavior.AddDragStartedHandler(SeekSlider, SeekSlider_DragStarted);
+        SmoothSliderBehavior.AddDragCompletedHandler(SeekSlider, SeekSlider_DragCompleted);
+        SmoothSliderBehavior.AddDragStartedHandler(VolumeSlider, VolumeSlider_DragStarted);
+        SmoothSliderBehavior.AddDragCompletedHandler(VolumeSlider, VolumeSlider_DragCompleted);
+        SmoothSliderBehavior.AddDragStartedHandler(QuickVolumeSlider, QuickVolumeSlider_DragStarted);
+        SmoothSliderBehavior.AddDragCompletedHandler(QuickVolumeSlider, QuickVolumeSlider_DragCompleted);
+        SmoothSliderBehavior.AddDragStartedHandler(QuickBrightnessSlider, QuickBrightnessSlider_DragStarted);
+        SmoothSliderBehavior.AddDragCompletedHandler(QuickBrightnessSlider, QuickBrightnessSlider_DragCompleted);
 
         _settings = settings.Clone();
         _stateMachine = stateMachine;
@@ -155,6 +169,14 @@ public partial class IslandWindow : Window
         // Low-frequency clock timer (only refreshes visible minute clock).
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _clockTimer.Tick += (_, _) => UpdateClockAndBatteryUi();
+
+        // Fallback debounced seek commit driven by ValueChanged so seeking ALWAYS fires like VolumeSlider.
+        _seekCommitTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+        _seekCommitTimer.Tick += async (_, _) =>
+        {
+            _seekCommitTimer.Stop();
+            await CommitSeekAsync(_pendingSeekFraction);
+        };
 
         Loaded += OnLoaded;
         StateMachineSubscribe();
@@ -463,6 +485,12 @@ public partial class IslandWindow : Window
         CompactEqPanel.Visibility = isPlaying ? Visibility.Visible : Visibility.Collapsed;
         CompactPausedGlyph.Visibility = isPlaying ? Visibility.Collapsed : Visibility.Visible;
 
+        var appAudio = _audioService.FindSessionForApp(session.SourceAppUserModelId, session.FriendlyAppName);
+        var isMuted = _preferAppVolume && appAudio is not null
+            ? (appAudio.IsMuted || appAudio.Volume < 0.01)
+            : (_audioService.MasterVolume.IsMuted || _audioService.MasterVolume.Level < 0.01);
+        CompactMutedGlyph.Visibility = isMuted ? Visibility.Visible : Visibility.Collapsed;
+
         UpdateAccentBrush(session);
     }
 
@@ -531,8 +559,16 @@ public partial class IslandWindow : Window
         PlayPauseGlyph.Data = session.IsPlaying ? PauseIconGeom : PlayIconGeom;
         PlayPauseGlyph.Margin = session.IsPlaying ? new Thickness(0) : new Thickness(2, 0, 0, 0);
 
-        // Conditional timeline
+        // Conditional timeline + keep live interpolation timer synchronized (even when Play clicked while expanded!)
         UpdateTimelineUi();
+        if (_stateMachine.State == IslandState.ExpandedMedia && session.IsPlaying && session.Timeline.IsSupported)
+        {
+            if (!_timelineTimer.IsEnabled) _timelineTimer.Start();
+        }
+        else
+        {
+            if (_timelineTimer.IsEnabled) _timelineTimer.Stop();
+        }
 
         // Volume controls (App if WASAPI session matches, otherwise honest fallback to System)
         UpdateVolumeUi();
@@ -594,23 +630,31 @@ public partial class IslandWindow : Window
             : null;
 
         var usingApp = _preferAppVolume && appAudio is not null;
-        VolumeScopeText.Text = usingApp ? "App" : "Sys";
+        double vol = usingApp ? appAudio!.Volume : _audioService.MasterVolume.Level;
+        bool muted = usingApp ? appAudio!.IsMuted : _audioService.MasterVolume.IsMuted;
+        bool visuallyMuted = muted || vol < 0.01;
+        var pct = (int)Math.Round(Math.Clamp(vol, 0.0, 1.0) * 100.0);
+
+        var scopeLabel = usingApp ? "App" : "Sys";
+        VolumeScopeText.Text = visuallyMuted ? $"{scopeLabel} · Muted" : $"{scopeLabel} {pct}%";
+        VolumeScopeText.Foreground = new SolidColorBrush(visuallyMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(229, 233, 240));
+        VolumeScopeButton.Background = new SolidColorBrush(visuallyMuted ? Color.FromArgb(52, 239, 68, 68) : Color.FromArgb(24, 255, 255, 255));
+        VolumeScopeButton.BorderBrush = new SolidColorBrush(visuallyMuted ? Color.FromArgb(110, 239, 68, 68) : Color.FromArgb(32, 255, 255, 255));
         VolumeScopeButton.IsEnabled = appAudio is not null;
         VolumeScopeButton.ToolTip = appAudio is not null
             ? (usingApp ? $"Controlling {appAudio.DisplayName} volume (click for System)" : "Controlling System volume (click for App)")
             : "Per-app audio session not active — controlling System volume";
 
-        double vol = usingApp ? appAudio!.Volume : _audioService.MasterVolume.Level;
-        bool muted = usingApp ? appAudio!.IsMuted : _audioService.MasterVolume.IsMuted;
+        VolumeMuteButton.Background = new SolidColorBrush(visuallyMuted ? Color.FromArgb(62, 239, 68, 68) : Colors.Transparent);
+        VolumeMuteGlyph.Text = visuallyMuted ? "🔇" : (vol < 0.45 ? "🔉" : "🔊");
+        VolumeSlider.Foreground = new SolidColorBrush(visuallyMuted ? Color.FromArgb(180, 239, 68, 68) : _currentAccent);
 
         if (!_isDraggingVolume && DateTimeOffset.UtcNow >= _volumeGraceUntilUtc)
         {
             _suppressSliderEvents = true;
-            VolumeSlider.Value = Math.Round(vol * 100.0);
+            VolumeSlider.Value = pct;
             _suppressSliderEvents = false;
         }
-
-        VolumeMuteGlyph.Text = muted || vol < 0.01 ? "🔇" : (vol < 0.45 ? "🔉" : "🔊");
     }
 
     private void RefreshAppSwitcherUi()
@@ -729,15 +773,32 @@ public partial class IslandWindow : Window
 
     private UIElement BuildMediaSourceRow(MediaSessionSnapshot session, bool isSelected)
     {
+        var baseBg = isSelected ? Color.FromArgb(48, _currentAccent.R, _currentAccent.G, _currentAccent.B) : Color.FromArgb(20, 255, 255, 255);
+        var hoverBg = isSelected ? Color.FromArgb(68, _currentAccent.R, _currentAccent.G, _currentAccent.B) : Color.FromArgb(40, 255, 255, 255);
+        var baseBorder = isSelected ? Color.FromArgb(145, _currentAccent.R, _currentAccent.G, _currentAccent.B) : Color.FromArgb(28, 255, 255, 255);
+        var hoverBorder = Color.FromArgb(170, _currentAccent.R, _currentAccent.G, _currentAccent.B);
+
         var border = new Border
         {
             CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(10, 7, 8, 7),
-            Margin = new Thickness(0, 0, 0, 5),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 0, 0, 6),
             Cursor = Cursors.Hand,
-            Background = new SolidColorBrush(isSelected ? Color.FromArgb(46, _currentAccent.R, _currentAccent.G, _currentAccent.B) : Color.FromArgb(18, 255, 255, 255)),
-            BorderBrush = new SolidColorBrush(isSelected ? Color.FromArgb(130, _currentAccent.R, _currentAccent.G, _currentAccent.B) : Color.FromArgb(24, 255, 255, 255)),
-            BorderThickness = new Thickness(1)
+            Background = new SolidColorBrush(baseBg),
+            BorderBrush = new SolidColorBrush(baseBorder),
+            BorderThickness = new Thickness(1),
+            ToolTip = session.IsPlaying ? $"Click to open {session.FriendlyAppName} controls" : $"Click anywhere to pause others & play {session.FriendlyAppName}"
+        };
+
+        border.MouseEnter += (_, _) =>
+        {
+            border.Background = new SolidColorBrush(hoverBg);
+            border.BorderBrush = new SolidColorBrush(hoverBorder);
+        };
+        border.MouseLeave += (_, _) =>
+        {
+            border.Background = new SolidColorBrush(baseBg);
+            border.BorderBrush = new SolidColorBrush(baseBorder);
         };
 
         var grid = new Grid();
@@ -774,29 +835,36 @@ public partial class IslandWindow : Window
         {
             Text = session.HasDisplayableTrack ? $"{session.DisplayTitle} — {session.DisplayArtist}" : session.Status.ToString(),
             FontSize = 10.5,
-            Foreground = new SolidColorBrush(Color.FromRgb(163, 172, 188)),
+            Foreground = new SolidColorBrush(Color.FromRgb(176, 185, 200)),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         Grid.SetColumn(textStack, 1);
         grid.Children.Add(textStack);
 
-        // Inline exclusive Play/Switch or Pause button
-        var playSwitchBtn = new Button
+        // High-contrast status / action chip
+        var actionBtn = new Button
         {
             Style = (Style)FindResource("ChipButton"),
-            Padding = new Thickness(8, 3, 8, 3),
+            Padding = new Thickness(9, 4, 9, 4),
             Margin = new Thickness(8, 0, 0, 0),
-            ToolTip = session.IsPlaying ? $"Pause {session.FriendlyAppName}" : $"Pause other apps & play {session.FriendlyAppName}",
-            IsEnabled = session.IsPlaying ? (session.Capabilities.CanPause || session.Capabilities.CanTogglePlayPause) : (session.Capabilities.CanPlay || session.Capabilities.CanTogglePlayPause),
+            Background = new SolidColorBrush(session.IsPlaying
+                ? Color.FromArgb(42, 74, 222, 128)
+                : Color.FromArgb(48, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(session.IsPlaying
+                ? Color.FromArgb(115, 74, 222, 128)
+                : Color.FromArgb(80, 255, 255, 255)),
+            ToolTip = session.IsPlaying ? $"Pause {session.FriendlyAppName}" : $"Pause others & play {session.FriendlyAppName}",
             Content = new TextBlock
             {
-                Text = session.IsPlaying ? "❚❚" : "▶ Play",
-                FontSize = 10,
+                Text = session.IsPlaying ? "❚❚ Playing" : "▶ Play",
+                FontSize = 10.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(session.IsPlaying ? Color.FromRgb(226, 232, 240) : _currentAccent)
+                Foreground = new SolidColorBrush(session.IsPlaying
+                    ? Color.FromRgb(187, 247, 208)
+                    : Color.FromRgb(255, 255, 255))
             }
         };
-        playSwitchBtn.Click += async (_, ev) =>
+        actionBtn.Click += async (_, ev) =>
         {
             ev.Handled = true;
             if (session.IsPlaying)
@@ -810,15 +878,20 @@ public partial class IslandWindow : Window
                 ApplyVisualForState(_stateMachine.State, pulseFade: true);
             }
         };
-        Grid.SetColumn(playSwitchBtn, 2);
-        grid.Children.Add(playSwitchBtn);
+        Grid.SetColumn(actionBtn, 2);
+        grid.Children.Add(actionBtn);
 
         border.Child = grid;
-        border.MouseLeftButtonUp += (_, ev) =>
+        // Clicking ANYWHERE on the card switches to that app and plays it if it's not already playing!
+        border.MouseLeftButtonUp += async (_, ev) =>
         {
             ev.Handled = true;
             _stateMachine.SelectSession(session.SessionKey, pin: true, _settings);
             ApplyVisualForState(_stateMachine.State, pulseFade: true);
+            if (!session.IsPlaying)
+            {
+                await _mediaService.SwitchAndPlayAsync(session.SessionKey);
+            }
         };
         return border;
     }
@@ -939,9 +1012,15 @@ public partial class IslandWindow : Window
             QuickVolumeSlider.Value = Math.Round(master.Level * 100.0);
             _suppressSliderEvents = false;
         }
-        QuickVolPctText.Text = master.IsMuted ? "Muted" : $"{Math.Round(master.Level * 100)}%";
-        QuickVolGlyph.Text = master.IsMuted || master.Level < 0.01 ? "🔇" : "🔊";
-        QaMuteLabel.Text = master.IsMuted ? "Unmute" : "Mute";
+        var masterMuted = master.IsMuted || master.Level < 0.01;
+        QuickVolPctText.Text = masterMuted ? "Muted" : $"{Math.Round(master.Level * 100)}%";
+        QuickVolPctText.Foreground = new SolidColorBrush(masterMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(203, 213, 225));
+        QuickVolGlyph.Text = masterMuted ? "🔇" : "🔊";
+        QuickVolumeSlider.Foreground = new SolidColorBrush(masterMuted ? Color.FromArgb(180, 239, 68, 68) : _currentAccent);
+        QaMuteLabel.Text = master.IsMuted ? "Muted ✓" : "Mute";
+        QaMuteLabel.Foreground = new SolidColorBrush(master.IsMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(229, 233, 240));
+        QaMuteButton.Background = new SolidColorBrush(master.IsMuted ? Color.FromArgb(52, 239, 68, 68) : Color.FromArgb(24, 255, 255, 255));
+        QaMuteButton.BorderBrush = new SolidColorBrush(master.IsMuted ? Color.FromArgb(110, 239, 68, 68) : Color.FromArgb(32, 255, 255, 255));
         QaDndLabel.Text = _settings.DoNotDisturb ? "DND: On" : "DND: Off";
 
         var b = _brightnessService.Current;
@@ -1081,6 +1160,18 @@ public partial class IslandWindow : Window
         {
             _stateMachine.UpdateMediaSessions(sessions, _settings);
 
+            // If player committed our pending seek, clear grace early so live interpolation resumes smoothly.
+            if (!_isDraggingSeek && DateTimeOffset.UtcNow < _seekGraceUntilUtc)
+            {
+                var sel = _stateMachine.SelectedSession;
+                if (sel is not null && sel.Timeline.IsSupported)
+                {
+                    var interp = TimelineInterpolator.Compute(sel.Timeline, sel.Status, DateTimeOffset.UtcNow);
+                    if (interp.IsValid && Math.Abs(interp.Fraction - _pendingSeekFraction) <= 0.025)
+                        _seekGraceUntilUtc = DateTimeOffset.MinValue;
+                }
+            }
+
             // Refresh whichever state is currently on screen
             if (_stateMachine.State == IslandState.ExpandedMedia)
                 RefreshExpandedMediaUi();
@@ -1118,6 +1209,14 @@ public partial class IslandWindow : Window
             {
                 if (!_isDraggingVolume && DateTimeOffset.UtcNow >= _volumeGraceUntilUtc)
                     RefreshQuickPanelUi();
+            }
+            else if (_stateMachine.State == IslandState.CompactPlaying)
+            {
+                RefreshCompactMediaUi(isPlaying: true);
+            }
+            else if (_stateMachine.State == IslandState.CompactPaused)
+            {
+                RefreshCompactMediaUi(isPlaying: false);
             }
             else if (changed && _settings.ShowVolumeHud)
             {
@@ -1308,16 +1407,9 @@ public partial class IslandWindow : Window
     private async void SeekSlider_DragCompleted(object sender, RoutedEventArgs e)
     {
         _isDraggingSeek = false;
-        var session = _stateMachine.SelectedSession;
-        if (session is null || !session.Capabilities.CanSeek || !session.Timeline.IsSupported)
-            return;
-
-        _pendingSeekFraction = Math.Clamp(SeekSlider.Value / 1000.0, 0.0, 1.0);
-        // Hold UI at target position briefly while player commits seek (prevents snap-back).
-        _seekGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(650);
-        var target = TimeSpan.FromMilliseconds(session.Timeline.Duration.TotalMilliseconds * _pendingSeekFraction);
-        ElapsedTimeText.Text = TimelineInterpolator.FormatTime(target);
-        await _mediaService.SeekAsync(session.SessionKey, target);
+        _seekCommitTimer.Stop();
+        var fraction = Math.Clamp(SeekSlider.Value / 1000.0, 0.0, 1.0);
+        await CommitSeekAsync(fraction);
     }
 
     private void SeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1330,6 +1422,75 @@ public partial class IslandWindow : Window
         _pendingSeekFraction = fraction;
         var preview = TimeSpan.FromMilliseconds(session.Timeline.Duration.TotalMilliseconds * fraction);
         ElapsedTimeText.Text = TimelineInterpolator.FormatTime(preview);
+
+        // Hold UI and guarantee SeekAsync fires 160ms after user stops sliding (even if DragCompleted is dropped).
+        _seekGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(900);
+        _seekCommitTimer.Stop();
+        _seekCommitTimer.Start();
+    }
+
+    private async Task CommitSeekAsync(double fraction)
+    {
+        var session = _stateMachine.SelectedSession;
+        if (session is null || !session.Timeline.IsSupported)
+            return;
+
+        // Deduplicate if DragCompleted and the debounce timer arrive back-to-back for the same spot.
+        var nowTick = Environment.TickCount64;
+        if (nowTick - _lastSeekCommitTick < 250 && Math.Abs(fraction - _lastSeekCommitFraction) < 0.005)
+            return;
+        _lastSeekCommitTick = nowTick;
+        _lastSeekCommitFraction = fraction;
+
+        _pendingSeekFraction = Math.Clamp(fraction, 0.0, 1.0);
+        _seekGraceUntilUtc = DateTimeOffset.UtcNow.AddMilliseconds(1200);
+        var beforePos = session.Timeline.Position;
+        var target = TimeSpan.FromMilliseconds(session.Timeline.Duration.TotalMilliseconds * _pendingSeekFraction);
+        ElapsedTimeText.Text = TimelineInterpolator.FormatTime(target);
+
+        var applied = await _mediaService.SeekAsync(session.SessionKey, target);
+        AppLogger.Info($"Seek: app={session.FriendlyAppName} status={session.Status} before={TimelineInterpolator.FormatTime(beforePos)} target={TimelineInterpolator.FormatTime(target)} applied={applied}");
+        if (_closing) return;
+
+        if (!applied)
+        {
+            AppLogger.Warn($"Seek did not apply for {session.FriendlyAppName} (target={TimelineInterpolator.FormatTime(target)}, status={session.Status})");
+            _seekGraceUntilUtc = DateTimeOffset.MinValue;
+            PlaybackStatusBadge.Text = "Seek blocked";
+            PlaybackStatusBadge.ToolTip = $"{session.FriendlyAppName} ignored seek while in the background (or track restricts seeking).";
+            UpdateTimelineUi();
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(2200).ConfigureAwait(false);
+                if (_closing) return;
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_stateMachine.State == IslandState.ExpandedMedia)
+                    {
+                        var cur = _stateMachine.SelectedSession;
+                        if (cur is not null)
+                        {
+                            PlaybackStatusBadge.Text = cur.Status.ToString();
+                            PlaybackStatusBadge.ToolTip = null;
+                        }
+                    }
+                });
+            });
+        }
+        else
+        {
+            // Schedule a clean post-seek resync even when paused (where _timelineTimer is stopped).
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(1300).ConfigureAwait(false);
+                if (_closing) return;
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_stateMachine.State == IslandState.ExpandedMedia)
+                        UpdateTimelineUi();
+                });
+            });
+        }
     }
 
     private void VolumeSlider_DragStarted(object sender, RoutedEventArgs e) => _isDraggingVolume = true;
@@ -1353,6 +1514,15 @@ public partial class IslandWindow : Window
             _audioService.SetAppVolume(appAudio.Key, level);
         else
             _audioService.SetMasterVolume(level);
+
+        var pct = (int)Math.Round(Math.Clamp(level, 0.0, 1.0) * 100.0);
+        var scopeLabel = (_preferAppVolume && appAudio is not null) ? "App" : "Sys";
+        var isMuted = (_preferAppVolume && appAudio is not null ? appAudio.IsMuted : _audioService.MasterVolume.IsMuted) || level < 0.01;
+        VolumeScopeText.Text = isMuted ? $"{scopeLabel} · Muted" : $"{scopeLabel} {pct}%";
+        VolumeScopeText.Foreground = new SolidColorBrush(isMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(229, 233, 240));
+        VolumeMuteButton.Background = new SolidColorBrush(isMuted ? Color.FromArgb(62, 239, 68, 68) : Colors.Transparent);
+        VolumeMuteGlyph.Text = isMuted ? "🔇" : (level < 0.45 ? "🔉" : "🔊");
+        VolumeSlider.Foreground = new SolidColorBrush(isMuted ? Color.FromArgb(180, 239, 68, 68) : _currentAccent);
     }
 
     private void VolumeScopeButton_Click(object sender, RoutedEventArgs e)
@@ -1509,6 +1679,25 @@ public partial class IslandWindow : Window
 
     #endregion
 
+    public void RunSeekSmokeTest()
+    {
+        var session = _stateMachine.SelectedSession;
+        if (session is null || !session.Timeline.IsSupported)
+        {
+            AppLogger.Info("SMOKE_SEEK_NO_SESSION");
+            return;
+        }
+
+        // Set SeekSlider to the current track position so playback isn't disrupted, then raise DragCompletedEvent.
+        var interp = TimelineInterpolator.Compute(session.Timeline, session.Status, DateTimeOffset.UtcNow);
+        _suppressSliderEvents = true;
+        SeekSlider.Value = Math.Clamp(interp.Fraction * 1000.0, 0.0, 1000.0);
+        _suppressSliderEvents = false;
+
+        SeekSlider.RaiseEvent(new RoutedEventArgs(SmoothSliderBehavior.DragStartedEvent, SeekSlider));
+        SeekSlider.RaiseEvent(new RoutedEventArgs(SmoothSliderBehavior.DragCompletedEvent, SeekSlider));
+    }
+
     public void DisposeAndClose()
     {
         if (_closing) return;
@@ -1520,6 +1709,7 @@ public partial class IslandWindow : Window
         _pausedTimeoutTimer.Stop();
         _timelineTimer.Stop();
         _clockTimer.Stop();
+        _seekCommitTimer.Stop();
         _stateMachine.StateChanged -= OnStateChanged;
         _mediaService.SessionsChanged -= OnMediaSessionsChanged;
         _audioService.MasterVolumeChanged -= OnMasterVolumeChanged;

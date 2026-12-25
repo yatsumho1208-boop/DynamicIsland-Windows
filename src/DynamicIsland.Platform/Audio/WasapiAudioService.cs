@@ -306,24 +306,33 @@ public sealed class WasapiAudioService : IAudioControlService, IMMNotificationCl
         if (_disposed) return;
 
         CancellationTokenSource cts;
+        CancellationToken token;
         lock (_lock)
         {
-            _sessionRefreshCts?.Cancel();
-            _sessionRefreshCts?.Dispose();
-            _sessionRefreshCts = new CancellationTokenSource();
-            cts = _sessionRefreshCts;
+            var prev = _sessionRefreshCts;
+            cts = new CancellationTokenSource();
+            token = cts.Token;
+            _sessionRefreshCts = cts;
+            if (prev is not null)
+            {
+                try { prev.Cancel(); } catch { }
+            }
         }
 
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(80, cts.Token).ConfigureAwait(false);
-                if (!cts.Token.IsCancellationRequested && !_disposed)
+                await Task.Delay(80, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested && !_disposed)
                     RefreshSessions();
             }
             catch (OperationCanceledException)
             {
+            }
+            finally
+            {
+                cts.Dispose();
             }
         });
     }
@@ -493,8 +502,7 @@ public sealed class WasapiAudioService : IAudioControlService, IMMNotificationCl
         _disposed = true;
         lock (_lock)
         {
-            _sessionRefreshCts?.Cancel();
-            _sessionRefreshCts?.Dispose();
+            try { _sessionRefreshCts?.Cancel(); } catch { }
             _sessionRefreshCts = null;
 
             UnbindCurrentDevice();

@@ -131,19 +131,27 @@
                                    VerticalAlignment="Center"
                                    HorizontalAlignment="Center"/>
 
-                        <!-- Animated 3-bar Equalizer (playing) / Pause bars (paused) -->
-                        <StackPanel x:Name="CompactEqPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Height="14">
-                            <Border x:Name="EqBar1" Width="3" Height="6" CornerRadius="1.5" Background="#64B5F6" VerticalAlignment="Center" Margin="0,0,2,0"/>
-                            <Border x:Name="EqBar2" Width="3" Height="12" CornerRadius="1.5" Background="#64B5F6" VerticalAlignment="Center" Margin="0,0,2,0"/>
-                            <Border x:Name="EqBar3" Width="3" Height="8" CornerRadius="1.5" Background="#64B5F6" VerticalAlignment="Center"/>
+                        <!-- Animated 3-bar Equalizer (playing) / Pause bars (paused) / Muted badge -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="CompactMutedGlyph"
+                                       Text="🔇"
+                                       FontSize="10.5"
+                                       Foreground="#FCA5A5"
+                                       Margin="0,0,5,0"
+                                       VerticalAlignment="Center"
+                                       Visibility="Collapsed"/>
+                            <StackPanel x:Name="CompactEqPanel" Orientation="Horizontal" VerticalAlignment="Center" Height="14">
+                                <Border x:Name="EqBar1" Width="3" Height="6" CornerRadius="1.5" Background="#64B5F6" VerticalAlignment="Center" Margin="0,0,2,0"/>
+                                <Border x:Name="EqBar2" Width="3" Height="12" CornerRadius="1.5" Background="#64B5F6" VerticalAlignment="Center" Margin="0,0,2,0"/>
+                                <Border x:Name="EqBar3" Width="3" Height="8" CornerRadius="1.5" Background="#64B5F6" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock x:Name="CompactPausedGlyph"
+                                       Text="❚❚"
+                                       FontSize="9"
+                                       Foreground="#9AA3B2"
+                                       VerticalAlignment="Center"
+                                       Visibility="Collapsed"/>
                         </StackPanel>
-                        <TextBlock x:Name="CompactPausedGlyph"
-                                   Grid.Column="2"
-                                   Text="❚❚"
-                                   FontSize="9"
-                                   Foreground="#9AA3B2"
-                                   VerticalAlignment="Center"
-                                   Visibility="Collapsed"/>
                     </Grid>
 
                     <!-- 3. TRANSIENT NOTIFICATION / HUD VIEW -->
@@ -314,8 +322,6 @@
                                         Minimum="0"
                                         Maximum="1000"
                                         Foreground="#64B5F6"
-                                        controls:SmoothSliderBehavior.DragStarted="SeekSlider_DragStarted"
-                                        controls:SmoothSliderBehavior.DragCompleted="SeekSlider_DragCompleted"
                                         ValueChanged="SeekSlider_ValueChanged"/>
                                 <Border x:Name="ReadOnlyProgressTrack" Height="4" CornerRadius="2" Background="#28FFFFFF" Visibility="Collapsed">
                                     <Border x:Name="ReadOnlyProgressFill" Height="4" CornerRadius="2" HorizontalAlignment="Left" Width="0" Background="#64B5F6"/>
@@ -365,8 +371,6 @@
                                         Maximum="100"
                                         Margin="4,0,6,0"
                                         Foreground="#64B5F6"
-                                        controls:SmoothSliderBehavior.DragStarted="VolumeSlider_DragStarted"
-                                        controls:SmoothSliderBehavior.DragCompleted="VolumeSlider_DragCompleted"
                                         ValueChanged="VolumeSlider_ValueChanged"/>
                                 <Button x:Name="VolumeScopeButton"
                                         Style="{StaticResource ChipButton}"
@@ -461,7 +465,7 @@
                                 <Button Grid.Column="0" Style="{StaticResource PillIconButton}" Width="24" Height="24" Click="QuickMuteButton_Click" ToolTip="Mute system audio">
                                     <TextBlock x:Name="QuickVolGlyph" Text="🔊" FontSize="12"/>
                                 </Button>
-                                <Slider x:Name="QuickVolumeSlider" Grid.Column="1" Style="{StaticResource SleekSlider}" Minimum="0" Maximum="100" Margin="6,0" Foreground="#64B5F6" controls:SmoothSliderBehavior.DragStarted="QuickVolumeSlider_DragStarted" controls:SmoothSliderBehavior.DragCompleted="QuickVolumeSlider_DragCompleted" ValueChanged="QuickVolumeSlider_ValueChanged"/>
+                                <Slider x:Name="QuickVolumeSlider" Grid.Column="1" Style="{StaticResource SleekSlider}" Minimum="0" Maximum="100" Margin="6,0" Foreground="#64B5F6" ValueChanged="QuickVolumeSlider_ValueChanged"/>
                                 <TextBlock x:Name="QuickVolPctText" Grid.Column="2" Text="50%" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" TextAlignment="Right"/>
                             </Grid>
 
@@ -473,7 +477,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="☀" FontSize="13" Foreground="#FBBF24" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                <Slider x:Name="QuickBrightnessSlider" Grid.Column="1" Style="{StaticResource SleekSlider}" Minimum="0" Maximum="100" Margin="6,0" Foreground="#FBBF24" controls:SmoothSliderBehavior.DragStarted="QuickBrightnessSlider_DragStarted" controls:SmoothSliderBehavior.DragCompleted="QuickBrightnessSlider_DragCompleted" ValueChanged="QuickBrightnessSlider_ValueChanged"/>
+                                <Slider x:Name="QuickBrightnessSlider" Grid.Column="1" Style="{StaticResource SleekSlider}" Minimum="0" Maximum="100" Margin="6,0" Foreground="#FBBF24" ValueChanged="QuickBrightnessSlider_ValueChanged"/>
                                 <TextBlock x:Name="QuickBrightnessText" Grid.Column="2" Text="—" FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" MinWidth="36" TextAlignment="Right"/>
                             </Grid>
                         </StackPanel>
@@ -483,7 +487,7 @@
                             <Button Style="{StaticResource ChipButton}" Margin="3,0" Padding="6,6" Click="QuickSourcesButton_Click">
                                 <TextBlock Text="Play / Apps" FontSize="10.5"/>
                             </Button>
-                            <Button Style="{StaticResource ChipButton}" Margin="3,0" Padding="6,6" Click="QuickMuteButton_Click">
+                            <Button x:Name="QaMuteButton" Style="{StaticResource ChipButton}" Margin="3,0" Padding="6,6" Click="QuickMuteButton_Click">
                                 <TextBlock x:Name="QaMuteLabel" Text="Mute" FontSize="10.5"/>
                             </Button>
                             <Button Style="{StaticResource ChipButton}" Margin="3,0" Padding="6,6" Click="QuickDndButton_Click">

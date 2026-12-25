@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\DynamicIsland.ico</ApplicationIcon>
     <AssemblyName>DynamicIsland</AssemblyName>
   </PropertyGroup>
   <ItemGroup>

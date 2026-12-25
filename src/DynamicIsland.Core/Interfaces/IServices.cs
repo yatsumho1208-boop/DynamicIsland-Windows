@@ -70,3 +70,10 @@ public interface IStartupService
     bool IsEnabled();
     void SetEnabled(bool enabled);
 }
+
+public interface IStartMenuShortcutService
+{
+    string ShortcutPath { get; }
+    bool IsEnabled();
+    void SetEnabled(bool enabled);
+}

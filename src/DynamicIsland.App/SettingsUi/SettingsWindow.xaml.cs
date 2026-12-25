@@ -17,6 +17,7 @@ public partial class SettingsWindow : Window
     private readonly WasapiAudioService _audioService;
     private readonly BrightnessService _brightnessService;
     private readonly BatteryService _batteryService;
+    private readonly StartMenuShortcutService _startMenuService;
     private readonly Action<AppSettings> _applyAction;
     private bool _loading = true;
 
@@ -27,6 +28,7 @@ public partial class SettingsWindow : Window
         WasapiAudioService audioService,
         BrightnessService brightnessService,
         BatteryService batteryService,
+        StartMenuShortcutService startMenuService,
         Action<AppSettings> applyAction)
     {
         InitializeComponent();
@@ -37,6 +39,7 @@ public partial class SettingsWindow : Window
         _audioService = audioService;
         _brightnessService = brightnessService;
         _batteryService = batteryService;
+        _startMenuService = startMenuService;
         _applyAction = applyAction;
 
         PopulateCombos();
@@ -105,6 +108,7 @@ public partial class SettingsWindow : Window
         OffsetYSlider.Value = s.OffsetY;
         ScaleSlider.Value = Math.Round(s.Scale * 100);
         StartupCheck.IsChecked = s.LaunchAtStartup;
+        StartMenuCheck.IsChecked = _startMenuService.IsEnabled();
         HotkeyBox.Text = s.ToggleVisibilityHotkey;
 
         OpacitySlider.Value = Math.Round(s.Opacity * 100);
@@ -256,6 +260,15 @@ public partial class SettingsWindow : Window
 
     private void SettingControl_Changed(object sender, RoutedEventArgs e) => PushChanges();
     private void SettingControl_LostFocus(object sender, RoutedEventArgs e) => PushChanges();
+
+    private void StartMenuCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || !IsLoaded) return;
+        _startMenuService.SetEnabled(StartMenuCheck.IsChecked == true);
+        StatusText.Text = StartMenuCheck.IsChecked == true
+            ? "Added to Windows Search"
+            : "Removed from Start Menu";
+    }
 
     private void ResetDefaults_Click(object sender, RoutedEventArgs e)
     {

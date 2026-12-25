@@ -134,8 +134,11 @@ public sealed class GsmtcMediaService : IMediaSessionService
                 var key = BuildSessionKey(session);
                 seenKeys.Add(key);
 
-                if (!_sessionsByKey.ContainsKey(key))
+            if (_sessionsByKey.TryGetValue(key, out var existing))
+            {
+                if (!ReferenceEquals(existing, session))
                 {
+                    UnsubscribeSession(existing);
                     _sessionsByKey[key] = session;
                     try
                     {
@@ -147,6 +150,20 @@ public sealed class GsmtcMediaService : IMediaSessionService
                     {
                     }
                 }
+            }
+            else
+            {
+                _sessionsByKey[key] = session;
+                try
+                {
+                    session.MediaPropertiesChanged += OnSessionPropertiesChanged;
+                    session.PlaybackInfoChanged += OnSessionPlaybackInfoChanged;
+                    session.TimelinePropertiesChanged += OnSessionTimelineChanged;
+                }
+                catch
+                {
+                }
+            }
             }
 
             foreach (var staleKey in _sessionsByKey.Keys.Where(k => !seenKeys.Contains(k)).ToList())
@@ -164,12 +181,17 @@ public sealed class GsmtcMediaService : IMediaSessionService
         if (_disposed) return;
 
         CancellationTokenSource cts;
+        CancellationToken token;
         lock (_lock)
         {
-            _refreshCts?.Cancel();
-            _refreshCts?.Dispose();
-            _refreshCts = new CancellationTokenSource();
-            cts = _refreshCts;
+            var prev = _refreshCts;
+            cts = new CancellationTokenSource();
+            token = cts.Token;
+            _refreshCts = cts;
+            if (prev is not null)
+            {
+                try { prev.Cancel(); } catch { }
+            }
         }
 
         _ = Task.Run(async () =>
@@ -177,12 +199,16 @@ public sealed class GsmtcMediaService : IMediaSessionService
             try
             {
                 // Tiny debounce coalesces burst events during rapid track skipping.
-                await Task.Delay(35, cts.Token).ConfigureAwait(false);
-                if (cts.Token.IsCancellationRequested || _disposed) return;
-                await RefreshAllSessionsAsync(cts.Token).ConfigureAwait(false);
+                await Task.Delay(35, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested || _disposed) return;
+                await RefreshAllSessionsAsync(token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
+            }
+            finally
+            {
+                cts.Dispose();
             }
         });
     }
@@ -241,6 +267,7 @@ public sealed class GsmtcMediaService : IMediaSessionService
             var status = MapStatus(playbackInfo?.PlaybackStatus);
             var contentKind = MapContentKind(playbackInfo?.PlaybackType);
             var controls = playbackInfo?.Controls;
+            var timeline = ReadTimeline(session, playbackInfo, out var hasSeekRange);
             var capabilities = controls is not null
                 ? new MediaCapabilities(
                     CanPlay: controls.IsPlayEnabled,
@@ -249,7 +276,7 @@ public sealed class GsmtcMediaService : IMediaSessionService
                     CanNext: controls.IsNextEnabled,
                     CanPrevious: controls.IsPreviousEnabled,
                     CanStop: controls.IsStopEnabled,
-                    CanSeek: controls.IsPlaybackPositionEnabled)
+                    CanSeek: controls.IsPlaybackPositionEnabled || hasSeekRange)
                 : MediaCapabilities.None;
 
             string title = "", artist = "", album = "", subtitle = "";
@@ -273,8 +300,6 @@ public sealed class GsmtcMediaService : IMediaSessionService
             {
                 // Some sessions briefly throw while transitioning tracks.
             }
-
-            var timeline = ReadTimeline(session, playbackInfo);
             string? artworkKey = null;
             RgbColor? accent = null;
 
@@ -339,13 +364,17 @@ public sealed class GsmtcMediaService : IMediaSessionService
 
     private static MediaTimelineSnapshot ReadTimeline(
         GlobalSystemMediaTransportControlsSession session,
-        GlobalSystemMediaTransportControlsSessionPlaybackInfo? playbackInfo)
+        GlobalSystemMediaTransportControlsSessionPlaybackInfo? playbackInfo,
+        out bool hasSeekRange)
     {
+        hasSeekRange = false;
         try
         {
             var tp = session.GetTimelineProperties();
             if (tp is null || tp.EndTime <= tp.StartTime)
                 return MediaTimelineSnapshot.Unsupported;
+
+            hasSeekRange = tp.MaxSeekTime > tp.MinSeekTime;
 
             var rate = playbackInfo?.PlaybackRate ?? 1.0;
             if (double.IsNaN(rate) || double.IsInfinity(rate) || rate <= 0.0)
@@ -429,9 +458,9 @@ public sealed class GsmtcMediaService : IMediaSessionService
                     var sat = max == 0 ? 0 : (max - min);
                     var lum = (r * 3 + g * 6 + b) / 10;
 
-                    // Favor vivid, mid-bright tones so ambient glow looks great on dark glass.
-                    if (lum < 35 || lum > 235) continue;
-                    var weight = 1 + sat / 16;
+                    // Favor vivid, mid-bright tones — skip muddy grays so controls always stay legible.
+                    if (lum < 40 || lum > 235 || sat < 28) continue;
+                    var weight = 1 + sat / 12;
                     sumR += r * weight;
                     sumG += g * weight;
                     sumB += b * weight;
@@ -442,9 +471,23 @@ public sealed class GsmtcMediaService : IMediaSessionService
             if (weightSum == 0)
                 return RgbColor.DefaultAccent;
 
-            var avgR = (byte)Math.Clamp(sumR / weightSum, 55, 240);
-            var avgG = (byte)Math.Clamp(sumG / weightSum, 55, 240);
-            var avgB = (byte)Math.Clamp(sumB / weightSum, 55, 240);
+            var rOut = (double)sumR / weightSum;
+            var gOut = (double)sumG / weightSum;
+            var bOut = (double)sumB / weightSum;
+
+            // Ensure healthy perceived brightness on dark glass.
+            var outLum = rOut * 0.299 + gOut * 0.587 + bOut * 0.114;
+            if (outLum < 120.0 && outLum > 1.0)
+            {
+                var boost = 128.0 / outLum;
+                rOut *= boost;
+                gOut *= boost;
+                bOut *= boost;
+            }
+
+            var avgR = (byte)Math.Clamp(rOut, 70, 245);
+            var avgG = (byte)Math.Clamp(gOut, 70, 245);
+            var avgB = (byte)Math.Clamp(bOut, 70, 245);
             return new RgbColor(avgR, avgG, avgB);
         }
         catch
@@ -617,18 +660,66 @@ public sealed class GsmtcMediaService : IMediaSessionService
 
         try
         {
-            if (session.GetPlaybackInfo()?.Controls?.IsPlaybackPositionEnabled != true)
+            var tp = session.GetTimelineProperties();
+            if (tp is null || tp.EndTime <= tp.StartTime)
                 return false;
 
-            var tp = session.GetTimelineProperties();
-            if (tp is null) return false;
+            var minBound = tp.MaxSeekTime > tp.MinSeekTime ? tp.MinSeekTime : tp.StartTime;
+            var maxBound = tp.MaxSeekTime > tp.MinSeekTime ? tp.MaxSeekTime : tp.EndTime;
 
             var clamped = position < TimeSpan.Zero ? TimeSpan.Zero : position;
             var target = tp.StartTime + clamped;
-            if (tp.EndTime > tp.StartTime && target > tp.EndTime)
-                target = tp.EndTime;
+            if (maxBound > minBound)
+            {
+                if (target < minBound) target = minBound;
+                if (target > maxBound) target = maxBound;
+            }
 
-            return await session.TryChangePlaybackPositionAsync(target.Ticks);
+            var beforePos = tp.Position;
+            var ok = await session.TryChangePlaybackPositionAsync(target.Ticks);
+            await Task.Delay(220).ConfigureAwait(false);
+
+            var moved = HasPositionReachedTarget(session, target, beforePos);
+            if (!moved)
+            {
+                try { ok = await session.TryChangePlaybackPositionAsync(target.Ticks); }
+                catch { }
+
+                await Task.Delay(260).ConfigureAwait(false);
+                moved = HasPositionReachedTarget(session, target, beforePos);
+            }
+
+            // Always push a fresh timeline snapshot immediately and once more after 500 ms for slow-buffering apps.
+            await RefreshAllSessionsAsync().ConfigureAwait(false);
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(500).ConfigureAwait(false);
+                if (!_disposed) ScheduleRefresh();
+            });
+
+            return moved || (ok && Math.Abs((target - beforePos).TotalSeconds) <= 2.5);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool HasPositionReachedTarget(GlobalSystemMediaTransportControlsSession session, TimeSpan target, TimeSpan beforePos)
+    {
+        try
+        {
+            var after = session.GetTimelineProperties();
+            if (after is null) return false;
+
+            var diffToTarget = Math.Abs((after.Position - target).TotalSeconds);
+            if (diffToTarget <= 3.0)
+                return true;
+
+            // If user sought far away and position barely budged from beforePos, seek did not apply yet.
+            var movedDelta = Math.Abs((after.Position - beforePos).TotalSeconds);
+            var requestedDelta = Math.Abs((target - beforePos).TotalSeconds);
+            return requestedDelta > 3.0 && movedDelta >= requestedDelta * 0.5;
         }
         catch
         {
@@ -638,6 +729,21 @@ public sealed class GsmtcMediaService : IMediaSessionService
 
     private GlobalSystemMediaTransportControlsSession? GetSession(string sessionKey)
     {
+        // Always prefer a fresh WinRT proxy from the manager so recreated app sessions stay responsive.
+        if (_manager is not null && !_disposed)
+        {
+            try
+            {
+                var fresh = _manager.GetSessions()
+                    .FirstOrDefault(s => string.Equals(BuildSessionKey(s), sessionKey, StringComparison.OrdinalIgnoreCase));
+                if (fresh is not null)
+                    return fresh;
+            }
+            catch
+            {
+            }
+        }
+
         lock (_lock)
         {
             return _sessionsByKey.TryGetValue(sessionKey, out var session) ? session : null;
@@ -689,8 +795,7 @@ public sealed class GsmtcMediaService : IMediaSessionService
         _disposed = true;
         lock (_lock)
         {
-            _refreshCts?.Cancel();
-            _refreshCts?.Dispose();
+            try { _refreshCts?.Cancel(); } catch { }
             _refreshCts = null;
 
             foreach (var session in _sessionsByKey.Values)

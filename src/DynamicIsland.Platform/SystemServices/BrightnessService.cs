@@ -63,20 +63,25 @@ public sealed class BrightnessService : IBrightnessService
         BrightnessChanged?.Invoke(this, Current);
 
         CancellationTokenSource cts;
+        CancellationToken token;
         lock (_lock)
         {
-            _writeDebounceCts?.Cancel();
-            _writeDebounceCts?.Dispose();
-            _writeDebounceCts = new CancellationTokenSource();
-            cts = _writeDebounceCts;
+            var prev = _writeDebounceCts;
+            cts = new CancellationTokenSource();
+            token = cts.Token;
+            _writeDebounceCts = cts;
+            if (prev is not null)
+            {
+                try { prev.Cancel(); } catch { }
+            }
         }
 
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(75, cts.Token).ConfigureAwait(false);
-                if (cts.Token.IsCancellationRequested || _disposed) return;
+                await Task.Delay(75, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested || _disposed) return;
 
                 if (Current.Source == BrightnessSource.Wmi)
                 {
@@ -93,6 +98,10 @@ public sealed class BrightnessService : IBrightnessService
             catch
             {
                 // Ignore transient hardware write failure.
+            }
+            finally
+            {
+                cts.Dispose();
             }
         });
     }
@@ -193,8 +202,7 @@ public sealed class BrightnessService : IBrightnessService
         _disposed = true;
         lock (_lock)
         {
-            _writeDebounceCts?.Cancel();
-            _writeDebounceCts?.Dispose();
+            try { _writeDebounceCts?.Cancel(); } catch { }
             _writeDebounceCts = null;
         }
     }

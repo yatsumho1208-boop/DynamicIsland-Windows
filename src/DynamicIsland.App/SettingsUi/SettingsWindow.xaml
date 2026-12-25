@@ -248,7 +248,8 @@
 
                     <Border Style="{StaticResource SectionCard}">
                         <StackPanel>
-                            <CheckBox x:Name="StartupCheck" Content="Launch Dynamic Island when Windows starts" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,12"/>
+                            <CheckBox x:Name="StartupCheck" Content="Launch Dynamic Island when Windows starts" Style="{StaticResource DarkCheck}" Checked="SettingControl_Changed" Unchecked="SettingControl_Changed" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="StartMenuCheck" Content="Show in Start Menu &amp; Windows Search" Style="{StaticResource DarkCheck}" Checked="StartMenuCheck_Changed" Unchecked="StartMenuCheck_Changed" Margin="0,0,0,12"/>
                             <TextBlock Text="Global Show/Hide Hotkey" Style="{StaticResource SettingLabel}"/>
                             <TextBlock Text="Example: Ctrl+Alt+I or Ctrl+Shift+D" Style="{StaticResource SettingHint}" Margin="0,2,0,6"/>
                             <TextBox x:Name="HotkeyBox" Style="{StaticResource DarkTextBox}" Width="180" HorizontalAlignment="Left" LostFocus="SettingControl_LostFocus"/>

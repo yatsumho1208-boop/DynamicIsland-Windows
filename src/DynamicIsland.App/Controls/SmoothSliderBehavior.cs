@@ -95,23 +95,72 @@ public static class SmoothSliderBehavior
         }
     }
 
+    private static readonly Dictionary<Slider, Window> HookedWindows = [];
+
     private static void OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (sender is not Slider slider || !slider.IsEnabled) return;
 
         e.Handled = true;
-        UpdateValueFromPointer(slider, e.GetPosition(slider).X);
+
+        // If an earlier capture drop left IsDragging stuck true, reset it cleanly before starting a fresh drag.
+        if (GetIsDragging(slider) && !slider.IsMouseCaptured && !HookedWindows.ContainsKey(slider))
+        {
+            EndDrag(slider, releaseCapture: false);
+        }
 
         if (!GetIsDragging(slider))
         {
             SetIsDragging(slider, true);
-            slider.CaptureMouse();
 
             var count = Interlocked.Increment(ref _activeDragCount);
             if (count == 1)
                 DragStateChanged?.Invoke(true);
 
+            // Raise DragStarted BEFORE moving Value so listeners (e.g. SeekSlider) enter dragging state first.
             slider.RaiseEvent(new RoutedEventArgs(DragStartedEvent, slider));
+
+            slider.CaptureMouse();
+
+            // Safety net for WS_EX_NOACTIVATE windows: also track release/move on host Window while dragging.
+            var win = Window.GetWindow(slider);
+            if (win is not null && !HookedWindows.ContainsKey(slider))
+            {
+                HookedWindows[slider] = win;
+                win.PreviewMouseMove += OnWindowPreviewMouseMove;
+                win.PreviewMouseLeftButtonUp += OnWindowPreviewMouseLeftButtonUp;
+            }
+        }
+
+        UpdateValueFromPointer(slider, e.GetPosition(slider).X);
+    }
+
+    private static void OnWindowPreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        foreach (var kv in HookedWindows.ToList())
+        {
+            var slider = kv.Key;
+            if (!GetIsDragging(slider)) continue;
+
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                EndDrag(slider);
+                continue;
+            }
+
+            UpdateValueFromPointer(slider, e.GetPosition(slider).X);
+        }
+    }
+
+    private static void OnWindowPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        foreach (var kv in HookedWindows.ToList())
+        {
+            var slider = kv.Key;
+            if (!GetIsDragging(slider)) continue;
+
+            UpdateValueFromPointer(slider, e.GetPosition(slider).X);
+            EndDrag(slider);
         }
     }
 
@@ -142,7 +191,8 @@ public static class SmoothSliderBehavior
     {
         if (sender is Slider slider && GetIsDragging(slider))
         {
-            EndDrag(slider, releaseCapture: false);
+            if (Mouse.LeftButton != MouseButtonState.Pressed || !HookedWindows.ContainsKey(slider))
+                EndDrag(slider, releaseCapture: false);
         }
     }
 
@@ -177,6 +227,13 @@ public static class SmoothSliderBehavior
         if (!GetIsDragging(slider)) return;
 
         SetIsDragging(slider, false);
+
+        if (HookedWindows.Remove(slider, out var win))
+        {
+            win.PreviewMouseMove -= OnWindowPreviewMouseMove;
+            win.PreviewMouseLeftButtonUp -= OnWindowPreviewMouseLeftButtonUp;
+        }
+
         if (releaseCapture && slider.IsMouseCaptured)
             slider.ReleaseMouseCapture();
 
