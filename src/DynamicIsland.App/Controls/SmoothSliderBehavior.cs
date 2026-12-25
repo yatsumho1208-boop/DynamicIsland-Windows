@@ -1,19 +1,38 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace DynamicIsland.App.Controls;
 
 /// <summary>
-/// Attached behavior providing buttery-smooth press-anywhere-and-drag scrubbing,
-/// full mouse capture (even when the cursor drifts vertically off the bar),
-/// wheel nudging, and global active-drag tracking so overlays never collapse mid-drag.
+/// Attached behavior providing buttery-smooth 60–144 fps press-anywhere-and-drag scrubbing
+/// that works reliably on WS_EX_NOACTIVATE overlays (where WPF CaptureMouse drops when another
+/// window holds focus). Polls cursor position and left-button state via CompositionTarget.Rendering
+/// strictly while a drag is active (0% idle CPU).
 /// </summary>
 public static class SmoothSliderBehavior
 {
-    private static int _activeDragCount;
+    private const int VK_LBUTTON = 0x01;
 
-    public static bool IsAnyDragging => Volatile.Read(ref _activeDragCount) > 0;
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    private static Slider? _activeSlider;
+    private static bool _renderingSubscribed;
+
+    public static bool IsAnyDragging => _activeSlider is not null;
     public static event Action<bool>? DragStateChanged;
 
     public static readonly DependencyProperty EnableSmoothDragProperty =
@@ -70,138 +89,72 @@ public static class SmoothSliderBehavior
         if (d is UIElement el) el.RemoveHandler(DragCompletedEvent, handler);
     }
 
+    private static readonly MouseButtonEventHandler MouseDownHandler = OnPreviewMouseLeftButtonDown;
+
     private static void OnEnableSmoothDragChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not Slider slider) return;
 
         if ((bool)e.NewValue)
         {
-            slider.PreviewMouseLeftButtonDown += OnPreviewMouseLeftButtonDown;
-            slider.PreviewMouseMove += OnPreviewMouseMove;
-            slider.PreviewMouseLeftButtonUp += OnPreviewMouseLeftButtonUp;
-            slider.LostMouseCapture += OnLostMouseCapture;
+            // handledEventsToo: true guarantees Slider's built-in class handler never blocks our smooth drag.
+            slider.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent, MouseDownHandler, handledEventsToo: true);
             slider.PreviewMouseWheel += OnPreviewMouseWheel;
             slider.Unloaded += OnUnloaded;
         }
         else
         {
-            slider.PreviewMouseLeftButtonDown -= OnPreviewMouseLeftButtonDown;
-            slider.PreviewMouseMove -= OnPreviewMouseMove;
-            slider.PreviewMouseLeftButtonUp -= OnPreviewMouseLeftButtonUp;
-            slider.LostMouseCapture -= OnLostMouseCapture;
+            slider.RemoveHandler(UIElement.PreviewMouseLeftButtonDownEvent, MouseDownHandler);
             slider.PreviewMouseWheel -= OnPreviewMouseWheel;
             slider.Unloaded -= OnUnloaded;
-            EndDrag(slider);
+            if (ReferenceEquals(_activeSlider, slider))
+                EndActiveDrag();
         }
     }
-
-    private static readonly Dictionary<Slider, Window> HookedWindows = [];
 
     private static void OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (sender is not Slider slider || !slider.IsEnabled) return;
 
+        // End any stale previous drag before starting a fresh one.
+        if (_activeSlider is not null)
+            EndActiveDrag();
+
         e.Handled = true;
+        _activeSlider = slider;
+        SetIsDragging(slider, true);
+        DragStateChanged?.Invoke(true);
 
-        // If an earlier capture drop left IsDragging stuck true, reset it cleanly before starting a fresh drag.
-        if (GetIsDragging(slider) && !slider.IsMouseCaptured && !HookedWindows.ContainsKey(slider))
-        {
-            EndDrag(slider, releaseCapture: false);
-        }
+        // Notify DragStarted BEFORE updating Value so listeners enter dragging mode immediately.
+        slider.RaiseEvent(new RoutedEventArgs(DragStartedEvent, slider));
+        UpdateValueFromLocalX(slider, e.GetPosition(slider).X);
 
-        if (!GetIsDragging(slider))
-        {
-            SetIsDragging(slider, true);
-
-            var count = Interlocked.Increment(ref _activeDragCount);
-            if (count == 1)
-                DragStateChanged?.Invoke(true);
-
-            // Raise DragStarted BEFORE moving Value so listeners (e.g. SeekSlider) enter dragging state first.
-            slider.RaiseEvent(new RoutedEventArgs(DragStartedEvent, slider));
-
-            slider.CaptureMouse();
-
-            // Safety net for WS_EX_NOACTIVATE windows: also track release/move on host Window while dragging.
-            var win = Window.GetWindow(slider);
-            if (win is not null && !HookedWindows.ContainsKey(slider))
-            {
-                HookedWindows[slider] = win;
-                win.PreviewMouseMove += OnWindowPreviewMouseMove;
-                win.PreviewMouseLeftButtonUp += OnWindowPreviewMouseLeftButtonUp;
-            }
-        }
-
-        UpdateValueFromPointer(slider, e.GetPosition(slider).X);
+        SubscribeRendering();
     }
 
-    private static void OnWindowPreviewMouseMove(object sender, MouseEventArgs e)
+    private static void OnRendering(object? sender, EventArgs e)
     {
-        foreach (var kv in HookedWindows.ToList())
+        var slider = _activeSlider;
+        if (slider is null || !slider.IsVisible || !slider.IsLoaded)
         {
-            var slider = kv.Key;
-            if (!GetIsDragging(slider)) continue;
-
-            if (e.LeftButton != MouseButtonState.Pressed)
-            {
-                EndDrag(slider);
-                continue;
-            }
-
-            UpdateValueFromPointer(slider, e.GetPosition(slider).X);
-        }
-    }
-
-    private static void OnWindowPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        foreach (var kv in HookedWindows.ToList())
-        {
-            var slider = kv.Key;
-            if (!GetIsDragging(slider)) continue;
-
-            UpdateValueFromPointer(slider, e.GetPosition(slider).X);
-            EndDrag(slider);
-        }
-    }
-
-    private static void OnPreviewMouseMove(object sender, MouseEventArgs e)
-    {
-        if (sender is not Slider slider || !GetIsDragging(slider)) return;
-
-        if (e.LeftButton != MouseButtonState.Pressed)
-        {
-            EndDrag(slider);
+            EndActiveDrag();
             return;
         }
 
-        UpdateValueFromPointer(slider, e.GetPosition(slider).X);
-        e.Handled = true;
-    }
+        UpdateValueFromScreenCursor(slider);
 
-    private static void OnPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is not Slider slider || !GetIsDragging(slider)) return;
-
-        UpdateValueFromPointer(slider, e.GetPosition(slider).X);
-        EndDrag(slider);
-        e.Handled = true;
-    }
-
-    private static void OnLostMouseCapture(object sender, MouseEventArgs e)
-    {
-        if (sender is Slider slider && GetIsDragging(slider))
+        // High bit set (0x8000) means physical left mouse button is still held down.
+        var isDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        if (!isDown)
         {
-            if (Mouse.LeftButton != MouseButtonState.Pressed || !HookedWindows.ContainsKey(slider))
-                EndDrag(slider, releaseCapture: false);
+            EndActiveDrag();
         }
     }
 
     private static void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        if (sender is Slider slider && GetIsDragging(slider))
-        {
-            EndDrag(slider);
-        }
+        if (ReferenceEquals(_activeSlider, sender))
+            EndActiveDrag();
     }
 
     private static void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -214,52 +167,64 @@ public static class SmoothSliderBehavior
         // Smooth 3% step on wide scrubbers (0..1000), 5% step on volume/brightness (0..100)
         var stepFraction = range >= 500 ? 0.03 : 0.05;
         var direction = e.Delta > 0 ? 1.0 : -1.0;
-        var next = Math.Clamp(slider.Value + direction * range * stepFraction, slider.Minimum, slider.Maximum);
-        slider.Value = next;
-
-        // Fire drag completed hook so SeekSlider commits wheel scrubs cleanly too.
+        slider.Value = Math.Clamp(slider.Value + direction * range * stepFraction, slider.Minimum, slider.Maximum);
         slider.RaiseEvent(new RoutedEventArgs(DragCompletedEvent, slider));
         e.Handled = true;
     }
 
-    private static void EndDrag(Slider slider, bool releaseCapture = true)
+    private static void EndActiveDrag()
     {
-        if (!GetIsDragging(slider)) return;
+        UnsubscribeRendering();
+
+        var slider = _activeSlider;
+        _activeSlider = null;
+        if (slider is null) return;
 
         SetIsDragging(slider, false);
-
-        if (HookedWindows.Remove(slider, out var win))
-        {
-            win.PreviewMouseMove -= OnWindowPreviewMouseMove;
-            win.PreviewMouseLeftButtonUp -= OnWindowPreviewMouseLeftButtonUp;
-        }
-
-        if (releaseCapture && slider.IsMouseCaptured)
-            slider.ReleaseMouseCapture();
-
-        var count = Interlocked.Decrement(ref _activeDragCount);
-        if (count < 0)
-        {
-            Interlocked.Exchange(ref _activeDragCount, 0);
-            count = 0;
-        }
-
-        if (count == 0)
-            DragStateChanged?.Invoke(false);
-
+        DragStateChanged?.Invoke(false);
         slider.RaiseEvent(new RoutedEventArgs(DragCompletedEvent, slider));
     }
 
-    private static void UpdateValueFromPointer(Slider slider, double x)
+    private static void SubscribeRendering()
+    {
+        if (_renderingSubscribed) return;
+        _renderingSubscribed = true;
+        CompositionTarget.Rendering += OnRendering;
+    }
+
+    private static void UnsubscribeRendering()
+    {
+        if (!_renderingSubscribed) return;
+        _renderingSubscribed = false;
+        CompositionTarget.Rendering -= OnRendering;
+    }
+
+    private static void UpdateValueFromScreenCursor(Slider slider)
+    {
+        try
+        {
+            if (!GetCursorPos(out var pt)) return;
+            var local = slider.PointFromScreen(new Point(pt.X, pt.Y));
+            UpdateValueFromLocalX(slider, local.X);
+        }
+        catch
+        {
+            // PresentationSource can briefly disappear during window hide/close.
+        }
+    }
+
+    private static void UpdateValueFromLocalX(Slider slider, double localX)
     {
         var width = slider.ActualWidth;
         var range = slider.Maximum - slider.Minimum;
         if (width <= 0 || range <= 0) return;
 
-        // Account for half thumb width so 0% and 100% map precisely to the thumb centers.
         const double edgePad = 6.0;
         var usable = Math.Max(1.0, width - edgePad * 2.0);
-        var ratio = Math.Clamp((x - edgePad) / usable, 0.0, 1.0);
-        slider.Value = slider.Minimum + ratio * range;
+        var ratio = Math.Clamp((localX - edgePad) / usable, 0.0, 1.0);
+        var next = slider.Minimum + ratio * range;
+
+        if (Math.Abs(slider.Value - next) > range * 0.0005)
+            slider.Value = next;
     }
 }

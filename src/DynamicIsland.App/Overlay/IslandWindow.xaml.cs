@@ -29,6 +29,9 @@ public partial class IslandWindow : Window
 
     private static readonly Geometry PauseIconGeom = Geometry.Parse("M6,5 H10 V19 H6 Z M14,5 H18 V19 H14 Z");
     private static readonly Geometry PlayIconGeom = Geometry.Parse("M7,5 L19,12 L7,19 Z");
+    private static readonly Geometry VolHighGeom = Geometry.Parse("M3,9 H7 L12,4 V20 L7,15 H3 Z M15.5,8.5 C17,10 17,14 15.5,15.5 M18,6 C21,9 21,15 18,18");
+    private static readonly Geometry VolLowGeom = Geometry.Parse("M3,9 H7 L12,4 V20 L7,15 H3 Z M15.5,8.5 C17,10 17,14 15.5,15.5");
+    private static readonly Geometry VolMuteGeom = Geometry.Parse("M3,9 H7 L12,4 V20 L7,15 H3 Z M16,9 L21,15 M21,9 L16,15");
 
     private AppSettings _settings;
     private readonly IslandStateMachine _stateMachine;
@@ -489,7 +492,7 @@ public partial class IslandWindow : Window
         var isMuted = _preferAppVolume && appAudio is not null
             ? (appAudio.IsMuted || appAudio.Volume < 0.01)
             : (_audioService.MasterVolume.IsMuted || _audioService.MasterVolume.Level < 0.01);
-        CompactMutedGlyph.Visibility = isMuted ? Visibility.Visible : Visibility.Collapsed;
+        CompactMutedPath.Visibility = isMuted ? Visibility.Visible : Visibility.Collapsed;
 
         UpdateAccentBrush(session);
     }
@@ -519,14 +522,22 @@ public partial class IslandWindow : Window
         SessionCountBadge.Visibility = totalSources > 1 ? Visibility.Visible : Visibility.Collapsed;
         SessionCountText.Text = totalSources.ToString();
 
-        // Pin indicator
-        PinIconText.Text = _stateMachine.IsSelectionPinned ? "◉" : "◎";
-        PinIconText.Foreground = _stateMachine.IsSelectionPinned
-            ? new SolidColorBrush(_currentAccent)
-            : new SolidColorBrush(Color.FromRgb(154, 163, 178));
-        PinSessionButton.ToolTip = _stateMachine.IsSelectionPinned
-            ? "Pinned to this app (click to auto-follow active media)"
-            : "Auto-following active media (click to pin this app)";
+        // Clear Pin / Auto-Follow toggle chip
+        var isPinned = _stateMachine.IsSelectionPinned;
+        PinLabelText.Text = isPinned ? "Pinned" : "Pin";
+        PinLabelText.Foreground = new SolidColorBrush(isPinned ? _currentAccent : Color.FromRgb(203, 213, 225));
+        PinIconPath.Fill = new SolidColorBrush(isPinned ? _currentAccent : Color.FromRgb(154, 163, 178));
+        PinSessionButton.Background = new SolidColorBrush(isPinned
+            ? Color.FromArgb(42, _currentAccent.R, _currentAccent.G, _currentAccent.B)
+            : Color.FromArgb(24, 255, 255, 255));
+        PinSessionButton.BorderBrush = new SolidColorBrush(isPinned
+            ? Color.FromArgb(120, _currentAccent.R, _currentAccent.G, _currentAccent.B)
+            : Color.FromArgb(32, 255, 255, 255));
+        PinSessionButton.ToolTip = isPinned
+            ? $"Pinned to {session.FriendlyAppName} — won't auto-switch when another app starts playing (click to unpin)"
+            : "Auto-following active media — click to pin this app";
+
+        ArtworkBorder.ToolTip = $"Click to open {session.FriendlyAppName}";
 
         // Artwork & metadata
         var art = _mediaService.GetArtwork(session.ArtworkKey);
@@ -646,7 +657,8 @@ public partial class IslandWindow : Window
             : "Per-app audio session not active — controlling System volume";
 
         VolumeMuteButton.Background = new SolidColorBrush(visuallyMuted ? Color.FromArgb(62, 239, 68, 68) : Colors.Transparent);
-        VolumeMuteGlyph.Text = visuallyMuted ? "🔇" : (vol < 0.45 ? "🔉" : "🔊");
+        VolumeMutePath.Data = visuallyMuted ? VolMuteGeom : (vol < 0.45 ? VolLowGeom : VolHighGeom);
+        VolumeMutePath.Stroke = new SolidColorBrush(visuallyMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(229, 233, 240));
         VolumeSlider.Foreground = new SolidColorBrush(visuallyMuted ? Color.FromArgb(180, 239, 68, 68) : _currentAccent);
 
         if (!_isDraggingVolume && DateTimeOffset.UtcNow >= _volumeGraceUntilUtc)
@@ -882,6 +894,8 @@ public partial class IslandWindow : Window
         grid.Children.Add(actionBtn);
 
         border.Child = grid;
+        // Stop MouseLeftButtonDown from bubbling to PillBorder (fixes clicking app row closing the banner!).
+        border.MouseLeftButtonDown += (_, ev) => ev.Handled = true;
         // Clicking ANYWHERE on the card switches to that app and plays it if it's not already playing!
         border.MouseLeftButtonUp += async (_, ev) =>
         {
@@ -1015,7 +1029,8 @@ public partial class IslandWindow : Window
         var masterMuted = master.IsMuted || master.Level < 0.01;
         QuickVolPctText.Text = masterMuted ? "Muted" : $"{Math.Round(master.Level * 100)}%";
         QuickVolPctText.Foreground = new SolidColorBrush(masterMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(203, 213, 225));
-        QuickVolGlyph.Text = masterMuted ? "🔇" : "🔊";
+        QuickVolPath.Data = masterMuted ? VolMuteGeom : (master.Level < 0.45 ? VolLowGeom : VolHighGeom);
+        QuickVolPath.Stroke = new SolidColorBrush(masterMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(229, 233, 240));
         QuickVolumeSlider.Foreground = new SolidColorBrush(masterMuted ? Color.FromArgb(180, 239, 68, 68) : _currentAccent);
         QaMuteLabel.Text = master.IsMuted ? "Muted ✓" : "Mute";
         QaMuteLabel.Foreground = new SolidColorBrush(master.IsMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(229, 233, 240));
@@ -1335,12 +1350,87 @@ public partial class IslandWindow : Window
 
     private void PillBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        // Only treat clicks directly on empty pill surface (not inner buttons/sliders) as expand/collapse.
+        // Only expand when collapsed/compact — clicking inside an already-expanded view must NEVER accidentally close it.
+        if (_stateMachine.State is not (IslandState.Idle or IslandState.CompactPlaying or IslandState.CompactPaused or IslandState.TransientNotification))
+            return;
+
         if (IsInteractiveDescendant(e.OriginalSource as DependencyObject))
             return;
 
         _hoverDwellTimer.Stop();
         _stateMachine.OnClicked(_settings);
+    }
+
+    private async void PillBorder_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        // Middle-click anywhere on the pill toggles Play/Pause immediately without expanding.
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            e.Handled = true;
+            var key = _stateMachine.SelectedSessionKey;
+            if (key is not null)
+                await _mediaService.TogglePlayPauseAsync(key);
+        }
+    }
+
+    private void PillBorder_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (IsInteractiveDescendant(e.OriginalSource as DependencyObject))
+            return;
+
+        e.Handled = true;
+        ShowTrayContextMenu();
+    }
+
+    private void PillBorder_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        // Ignore if cursor is directly on a slider (SmoothSliderBehavior handles slider wheel scrubbing).
+        DependencyObject? cur = e.OriginalSource as DependencyObject;
+        while (cur is not null)
+        {
+            if (cur is Slider) return;
+            cur = VisualTreeHelper.GetParent(cur);
+        }
+
+        // Scroll anywhere on the pill to nudge active app/system volume by 5%.
+        var delta = e.Delta > 0 ? 0.05 : -0.05;
+        var session = _stateMachine.SelectedSession;
+        var appAudio = session is not null
+            ? _audioService.FindSessionForApp(session.SourceAppUserModelId, session.FriendlyAppName)
+            : null;
+
+        if (_preferAppVolume && appAudio is not null)
+        {
+            var next = Math.Clamp(appAudio.Volume + delta, 0.0, 1.0);
+            _audioService.SetAppVolume(appAudio.Key, next);
+            if (_stateMachine.State == IslandState.ExpandedMedia) UpdateVolumeUi();
+        }
+        else
+        {
+            var next = Math.Clamp(_audioService.MasterVolume.Level + delta, 0.0, 1.0);
+            _audioService.SetMasterVolume(next);
+            if (_stateMachine.State == IslandState.ExpandedMedia) UpdateVolumeUi();
+            else if (_stateMachine.State == IslandState.QuickPanel) RefreshQuickPanelUi();
+        }
+
+        e.Handled = true;
+    }
+
+    private void ArtworkBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    private void ArtworkBorder_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        var session = _stateMachine.SelectedSession;
+        if (session is null) return;
+
+        var launcher = _launcherService.GetAvailableLaunchers()
+            .FirstOrDefault(l =>
+                session.FriendlyAppName.Contains(l.DisplayName, StringComparison.OrdinalIgnoreCase) ||
+                session.SourceAppUserModelId.Contains(l.Id, StringComparison.OrdinalIgnoreCase));
+
+        if (launcher is not null)
+            _launcherService.Launch(launcher);
     }
 
     private static bool IsInteractiveDescendant(DependencyObject? source)
@@ -1521,7 +1611,8 @@ public partial class IslandWindow : Window
         VolumeScopeText.Text = isMuted ? $"{scopeLabel} · Muted" : $"{scopeLabel} {pct}%";
         VolumeScopeText.Foreground = new SolidColorBrush(isMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(229, 233, 240));
         VolumeMuteButton.Background = new SolidColorBrush(isMuted ? Color.FromArgb(62, 239, 68, 68) : Colors.Transparent);
-        VolumeMuteGlyph.Text = isMuted ? "🔇" : (level < 0.45 ? "🔉" : "🔊");
+        VolumeMutePath.Data = isMuted ? VolMuteGeom : (level < 0.45 ? VolLowGeom : VolHighGeom);
+        VolumeMutePath.Stroke = new SolidColorBrush(isMuted ? Color.FromRgb(252, 165, 165) : Color.FromRgb(229, 233, 240));
         VolumeSlider.Foreground = new SolidColorBrush(isMuted ? Color.FromArgb(180, 239, 68, 68) : _currentAccent);
     }
 
@@ -1681,6 +1772,24 @@ public partial class IslandWindow : Window
 
     public void RunSeekSmokeTest()
     {
+        // Verify SmoothSliderBehavior attached handler actually fires even if PreviewMouseLeftButtonDown is marked handled.
+        _suppressSliderEvents = true;
+        var savedVolVal = VolumeSlider.Value;
+        var testArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+        {
+            RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+            Handled = true
+        };
+        var dragStartedSeen = false;
+        void OnStart(object? s, RoutedEventArgs e) => dragStartedSeen = true;
+        SmoothSliderBehavior.AddDragStartedHandler(VolumeSlider, OnStart);
+        VolumeSlider.RaiseEvent(testArgs);
+        var isDraggingAfterDown = SmoothSliderBehavior.GetIsDragging(VolumeSlider);
+        SmoothSliderBehavior.RemoveDragStartedHandler(VolumeSlider, OnStart);
+        VolumeSlider.Value = savedVolVal;
+        _suppressSliderEvents = false;
+        AppLogger.Info($"DRAG_VERIFIED={dragStartedSeen && isDraggingAfterDown} (started={dragStartedSeen}, isDragging={isDraggingAfterDown})");
+
         var session = _stateMachine.SelectedSession;
         if (session is null || !session.Timeline.IsSupported)
         {

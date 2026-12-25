@@ -137,7 +137,7 @@
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Height" Value="22"/>
-            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="IsMoveToPointEnabled" Value="False"/>
             <Setter Property="IsSnapToTickEnabled" Value="False"/>
             <Setter Property="controls:SmoothSliderBehavior.EnableSmoothDrag" Value="True"/>
             <Setter Property="Template">
